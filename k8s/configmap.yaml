@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stock-analyzer-config
+data:
+  redis-url: "redis://redis-service:6379/0"
+  kafka-bootstrap-servers: "kafka-service:9092"
+  celery-broker-url: "redis://redis-service:6379/1"
+  celery-result-backend: "redis://redis-service:6379/2"
+  app-name: "AI Stock Analyzer"
+  environment: "production"
+

@@ -1,0 +1,79 @@
+/**
+ * API Client
+ * Clean Architecture - Infrastructure Layer
+ */
+import axios, { AxiosInstance, AxiosError } from 'axios';
+import { IAuthService } from '@/domain/services/IAuthService';
+
+export class ApiClient {
+  private client: AxiosInstance;
+  private authService: IAuthService;
+
+  constructor(baseURL: string, authService: IAuthService) {
+    this.authService = authService;
+    this.client = axios.create({
+      baseURL,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    });
+
+    this.setupInterceptors();
+  }
+
+  private setupInterceptors(): void {
+    // Request interceptor - Add auth token
+    this.client.interceptors.request.use(
+      async (config) => {
+        const token = await this.authService.getAccessToken();
+        if (token) {
+          config.headers.Authorization = `Bearer ${token}`;
+        }
+        return config;
+      },
+      (error) => Promise.reject(error)
+    );
+
+    // Response interceptor - Handle token refresh
+    this.client.interceptors.response.use(
+      (response) => response,
+      async (error: AxiosError) => {
+        const originalRequest = error.config as any;
+
+        if (error.response?.status === 401 && !originalRequest._retry) {
+          originalRequest._retry = true;
+
+          try {
+            const refreshToken = await this.authService.getRefreshToken();
+            if (refreshToken) {
+              const response = await axios.post(`${this.client.defaults.baseURL}/api/v1/auth/refresh`, {
+                refresh_token: refreshToken,
+              });
+
+              const { access_token, refresh_token } = response.data;
+              await this.authService.storeTokens({
+                accessToken: access_token,
+                refreshToken: refresh_token,
+                expiresIn: response.data.expires_in || 900,
+              });
+
+              originalRequest.headers.Authorization = `Bearer ${access_token}`;
+              return this.client(originalRequest);
+            }
+          } catch (refreshError) {
+            await this.authService.clearTokens();
+            window.location.href = '/login';
+            return Promise.reject(refreshError);
+          }
+        }
+
+        return Promise.reject(error);
+      }
+    );
+  }
+
+  get instance(): AxiosInstance {
+    return this.client;
+  }
+}
+

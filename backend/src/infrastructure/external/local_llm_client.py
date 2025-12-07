@@ -1,0 +1,131 @@
+"""Local LLM client using Ollama or direct LLaMA"""
+from typing import Optional, Dict, Any
+import httpx
+import json
+from src.config import settings
+
+
+class LocalLLMClient:
+    """Local LLM client using Ollama API"""
+    
+    def __init__(self, base_url: str = "http://localhost:11434", model_name: str = "llama2"):
+        self.base_url = base_url
+        self.model_name = model_name
+        self._client = httpx.AsyncClient(timeout=120.0)  # Longer timeout for local models
+    
+    async def analyze_stock(
+        self,
+        symbol: str,
+        stock_data: Dict[str, Any],
+        analysis_type: str,
+        prompt: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Analyze stock using local LLM"""
+        system_prompt = self._get_system_prompt(analysis_type)
+        user_prompt = prompt or self._get_default_prompt(analysis_type, symbol, stock_data)
+        
+        # Combine system and user prompt for Ollama
+        full_prompt = f"{system_prompt}\n\n{user_prompt}"
+        
+        try:
+            response = await self._client.post(
+                f"{self.base_url}/api/generate",
+                json={
+                    "model": self.model_name,
+                    "prompt": full_prompt,
+                    "stream": False,
+                    "options": {
+                        "temperature": 0.7,
+                        "top_p": 0.9,
+                        "max_tokens": 2000,
+                    },
+                },
+            )
+            response.raise_for_status()
+            
+            result = response.json()
+            content = result.get("response", "")
+            
+            # Try to parse as JSON, fallback to text
+            try:
+                return json.loads(content)
+            except json.JSONDecodeError:
+                return {
+                    "analysis": content,
+                    "format": "text",
+                    "model": self.model_name,
+                }
+        except Exception as e:
+            raise Exception(f"Local LLM API error: {str(e)}")
+    
+    async def check_model_available(self) -> bool:
+        """Check if model is available"""
+        try:
+            response = await self._client.get(f"{self.base_url}/api/tags")
+            response.raise_for_status()
+            models = response.json().get("models", [])
+            return any(model.get("name", "").startswith(self.model_name) for model in models)
+        except Exception:
+            return False
+    
+    async def list_available_models(self) -> list[str]:
+        """List available local models"""
+        try:
+            response = await self._client.get(f"{self.base_url}/api/tags")
+            response.raise_for_status()
+            models = response.json().get("models", [])
+            return [model.get("name", "") for model in models]
+        except Exception:
+            return []
+    
+    def _get_system_prompt(self, analysis_type: str) -> str:
+        """Get system prompt based on analysis type"""
+        prompts = {
+            "technical": (
+                "You are a technical stock analyst. Analyze stock price trends, "
+                "support/resistance levels, and technical indicators. Provide "
+                "actionable insights in JSON format with fields: trend, indicators, "
+                "support_levels, resistance_levels, recommendation."
+            ),
+            "fundamental": (
+                "You are a fundamental stock analyst. Analyze company financials, "
+                "valuation metrics, and business health. Provide insights in JSON format "
+                "with fields: financial_metrics, valuation, company_health, risk_level, "
+                "recommendation."
+            ),
+            "sentiment": (
+                "You are a sentiment analyst. Analyze market sentiment, news impact, "
+                "and social media trends. Provide insights in JSON format with fields: "
+                "sentiment, news_impact, social_trends, market_perception, recommendation."
+            ),
+            "comprehensive": (
+                "You are a comprehensive stock analyst. Provide a complete analysis "
+                "combining technical, fundamental, and sentiment analysis. Provide insights "
+                "in JSON format with fields: technical, fundamental, sentiment, overall_score, "
+                "recommendation, confidence."
+            ),
+        }
+        return prompts.get(analysis_type, prompts["comprehensive"])
+    
+    def _get_default_prompt(
+        self,
+        analysis_type: str,
+        symbol: str,
+        stock_data: Dict[str, Any],
+    ) -> str:
+        """Get default user prompt"""
+        return f"""
+        Analyze the stock {symbol} with the following data:
+        
+        Current Price: ${stock_data.get('price', 'N/A')}
+        Volume: {stock_data.get('volume', 'N/A')}
+        Market Cap: {stock_data.get('market_cap', 'N/A')}
+        P/E Ratio: {stock_data.get('pe_ratio', 'N/A')}
+        
+        Please provide a detailed {analysis_type} analysis in JSON format.
+        """
+    
+    async def close(self):
+        """Close HTTP client"""
+        await self._client.aclose()
+

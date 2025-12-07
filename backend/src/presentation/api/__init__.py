@@ -1,0 +1,34 @@
+"""API routes"""
+from fastapi import APIRouter
+
+router = APIRouter()
+
+# Import and include sub-routers
+from .auth import router as auth_router
+from .websocket_endpoint import router as websocket_router
+from .user_api_keys import router as api_keys_router
+from .stocks import router as stocks_router
+from .analysis import router as analysis_router
+from .schedules import router as schedules_router
+from .dashboard import router as dashboard_router
+from .widgets import router as widgets_router
+from .realtime_dashboard import router as realtime_router
+from .recommendations import router as recommendations_router
+from .stock_detail import router as stock_detail_router
+from .admin import router as admin_router
+from .monitoring import router as monitoring_router
+
+router.include_router(auth_router, prefix="/auth", tags=["Authentication"])
+router.include_router(websocket_router, tags=["WebSocket"])
+router.include_router(api_keys_router, tags=["API Keys"])
+router.include_router(stocks_router, prefix="/stocks", tags=["Stocks"])
+router.include_router(stock_detail_router, prefix="/stocks", tags=["Stock Detail"])
+router.include_router(analysis_router, prefix="/analysis", tags=["Analysis"])
+router.include_router(schedules_router, prefix="/schedules", tags=["Schedules"])
+router.include_router(dashboard_router, prefix="/dashboard", tags=["Dashboard"])
+router.include_router(widgets_router, prefix="/widgets", tags=["Widgets"])
+router.include_router(realtime_router, prefix="/dashboard", tags=["Real-time Dashboard"])
+router.include_router(recommendations_router, prefix="/recommendations", tags=["Recommendations"])
+router.include_router(admin_router, tags=["Admin"])
+router.include_router(monitoring_router, tags=["Monitoring"])
+

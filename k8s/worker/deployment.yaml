@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stock-analyzer-worker
+  labels:
+    app: stock-analyzer
+    component: worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: stock-analyzer
+      component: worker
+  template:
+    metadata:
+      labels:
+        app: stock-analyzer
+        component: worker
+    spec:
+      containers:
+      - name: worker
+        image: stock-analyzer-worker:latest
+        command: ["celery", "-A", "src.infrastructure.scheduler.celery_app", "worker", "--loglevel=info"]
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: stock-analyzer-secrets
+              key: database-url
+        - name: REDIS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: stock-analyzer-config
+              key: redis-url
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            configMapKeyRef:
+              name: stock-analyzer-config
+              key: celery-broker-url
+        - name: CELERY_RESULT_BACKEND
+          valueFrom:
+            configMapKeyRef:
+              name: stock-analyzer-config
+              key: celery-result-backend
+        - name: OPENAI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: stock-analyzer-secrets
+              key: openai-api-key
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stock-analyzer-scheduler
+  labels:
+    app: stock-analyzer
+    component: scheduler
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: stock-analyzer
+      component: scheduler
+  template:
+    metadata:
+      labels:
+        app: stock-analyzer
+        component: scheduler
+    spec:
+      containers:
+      - name: scheduler
+        image: stock-analyzer-worker:latest
+        command: ["celery", "-A", "src.infrastructure.scheduler.celery_app", "beat", "--loglevel=info"]
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: stock-analyzer-secrets
+              key: database-url
+        - name: REDIS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: stock-analyzer-config
+              key: redis-url
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            configMapKeyRef:
+              name: stock-analyzer-config
+              key: celery-broker-url
+        - name: CELERY_RESULT_BACKEND
+          valueFrom:
+            configMapKeyRef:
+              name: stock-analyzer-config
+              key: celery-result-backend
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+
