@@ -1,173 +1,85 @@
 /**
- * Dashboard Page - Optimized with Skeleton Loading
- * Clean Architecture - Presentation Layer
+ * Dashboard Page - Modern Trading Platform
+ * Portfolio overview, signals, and quick actions
  */
-import { useEffect, Suspense, lazy, memo } from 'react';
+import { useEffect, memo } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import MainLayout from '@/presentation/layouts/MainLayout';
 import { useAuthStore } from '@/application/stores/authStore';
-import { WidgetRepository } from '@/infrastructure/repositories/WidgetRepository';
 import { DashboardRepository, DashboardSummary, DashboardStats } from '@/infrastructure/repositories/DashboardRepository';
 import { ApiClient } from '@/infrastructure/clients/ApiClient';
 import { AuthService } from '@/infrastructure/services/AuthService';
-import { Widget } from '@/domain/entities/Widget';
 import { useQuery } from '@tanstack/react-query';
-import { 
-  SkeletonStatsCard, 
-  SkeletonCard, 
-  SkeletonList,
-  Skeleton 
-} from '@/presentation/components/common/Skeleton';
+import { Skeleton } from '@/presentation/components/common/Skeleton';
 
-// Lazy load heavy components
-const WidgetRenderer = dynamic(
-  () => import('@/presentation/components/widgets/WidgetRenderer'),
-  { 
-    loading: () => <SkeletonCard />,
-    ssr: false 
-  }
-);
-
-// Initialize services once
 const authService = new AuthService();
 const apiClient = new ApiClient(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000', authService);
-const widgetRepository = new WidgetRepository(apiClient);
 const dashboardRepository = new DashboardRepository(apiClient);
 
-// Memoized Stats Card Component
-const StatsCard = memo(({ 
-  icon, 
-  label, 
-  value, 
-  color,
-  isLoading 
-}: { 
-  icon: string; 
-  label: string; 
-  value: number | string; 
-  color: string;
-  isLoading?: boolean;
-}) => {
-  if (isLoading) {
-    return <SkeletonStatsCard />;
-  }
-  
-  return (
-    <div className="bg-white overflow-hidden shadow-sm rounded-xl border border-gray-100 hover:shadow-md transition-shadow duration-200">
-      <div className="p-5">
-        <div className="flex items-center">
-          <div className="flex-shrink-0">
-            <div className={`w-10 h-10 ${color} rounded-lg flex items-center justify-center shadow-sm`}>
-              <span className="text-white text-sm font-bold">{icon}</span>
-            </div>
-          </div>
-          <div className="ml-4 w-0 flex-1">
-            <dl>
-              <dt className="text-sm font-medium text-gray-500 truncate">{label}</dt>
-              <dd className="text-2xl font-semibold text-gray-900">{value}</dd>
-            </dl>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-});
-StatsCard.displayName = 'StatsCard';
+// Portfolio Summary interface
+interface PortfolioSummary {
+  totalValue: number;
+  cashBalance: number;
+  dailyPnl: number;
+  dailyPnlPercent: number;
+  positionsCount: number;
+}
 
-// Memoized Recommendation Card
-const RecommendationCard = memo(({ rec }: { rec: any }) => (
-  <div className="border-b border-gray-100 pb-4 last:border-b-0 last:pb-0">
-    <div className="flex items-center justify-between">
-      <div className="flex-1">
-        <div className="flex items-center space-x-3">
-          <span
-            className={`px-3 py-1 rounded-full text-sm font-semibold ${
-              rec.recommendationType === 'buy' || rec.recommendationType === 'strong_buy'
-                ? 'bg-emerald-100 text-emerald-800'
-                : rec.recommendationType === 'sell' || rec.recommendationType === 'strong_sell'
-                ? 'bg-red-100 text-red-800'
-                : 'bg-amber-100 text-amber-800'
-            }`}
-          >
-            {rec.recommendationType.replace('_', ' ').toUpperCase()}
-          </span>
-          <span className="text-lg font-bold text-gray-900">
-            Score: {typeof rec.score === 'number' ? rec.score.toFixed(1) : rec.score}
-          </span>
-        </div>
-        <p className="text-sm text-gray-600 mt-2 line-clamp-2">{rec.reasoning}</p>
-        <p className="text-xs text-gray-400 mt-1">
-          Confidence: {(rec.confidence * 100).toFixed(1)}% • {new Date(rec.createdAt).toLocaleDateString()}
-        </p>
-      </div>
-    </div>
-  </div>
-));
-RecommendationCard.displayName = 'RecommendationCard';
-
-// Loading skeleton for recommendations
-const RecommendationsSkeleton = () => (
-  <div className="space-y-4">
-    {[1, 2, 3].map((i) => (
-      <div key={i} className="border-b border-gray-100 pb-4">
-        <div className="flex items-center space-x-3 mb-2">
-          <Skeleton className="h-6 w-20 rounded-full" />
-          <Skeleton className="h-6 w-24" />
-        </div>
-        <Skeleton className="h-4 w-full mb-1" />
-        <Skeleton className="h-4 w-3/4 mb-2" />
-        <Skeleton className="h-3 w-40" />
-      </div>
-    ))}
-  </div>
-);
-
-// Activity skeleton
-const ActivitySkeleton = () => (
-  <div className="space-y-3">
-    {[1, 2, 3, 4].map((i) => (
-      <div key={i} className="flex items-center justify-between py-2 border-b border-gray-100">
-        <div className="flex items-center space-x-2">
-          <Skeleton className="h-4 w-20" />
-          <Skeleton className="h-4 w-16" />
-        </div>
-        <Skeleton className="h-3 w-24" />
-      </div>
-    ))}
-  </div>
-);
+// Signal interface
+interface Signal {
+  id: number;
+  stockSymbol: string;
+  signalType: string;
+  strength: number;
+  confidence: number;
+}
 
 export default function DashboardPage() {
   const router = useRouter();
   const { isAuthenticated, refreshUser, user } = useAuthStore();
 
-  // Fetch widgets with optimized settings
-  const { data: widgets, isLoading: widgetsLoading } = useQuery<Widget[]>({
-    queryKey: ['widgets', 'user', user?.id],
-    queryFn: () => widgetRepository.getByUserId(user?.id || 0),
-    enabled: !!user?.id,
-    staleTime: 60000, // 1 minute
-    gcTime: 300000, // 5 minutes cache
-  });
-
   // Fetch dashboard summary
   const { data: dashboardSummary, isLoading: summaryLoading } = useQuery<DashboardSummary>({
-    queryKey: ['dashboard', 'summary', user?.id],
+    queryKey: ['dashboard', 'summary'],
     queryFn: () => dashboardRepository.getSummary(),
     enabled: !!user?.id,
-    staleTime: 30000, // 30 seconds
-    refetchInterval: 60000, // Refetch every 1 minute (reduced from 30s)
+    staleTime: 30000,
   });
 
-  // Fetch dashboard stats (separate query for parallel loading)
-  const { data: dashboardStats, isLoading: statsLoading } = useQuery<DashboardStats>({
-    queryKey: ['dashboard', 'stats', user?.id],
-    queryFn: () => dashboardRepository.getStats(),
+  // Fetch portfolio summary
+  const { data: portfolio, isLoading: portfolioLoading } = useQuery<PortfolioSummary>({
+    queryKey: ['portfolio', 'summary'],
+    queryFn: async () => {
+      const response = await apiClient.instance.get('/wallet/portfolio/summary');
+      return {
+        totalValue: parseFloat(response.data.total_value),
+        cashBalance: parseFloat(response.data.cash_balance),
+        dailyPnl: parseFloat(response.data.daily_pnl),
+        dailyPnlPercent: parseFloat(response.data.daily_pnl_percent),
+        positionsCount: response.data.positions_count,
+      };
+    },
     enabled: !!user?.id,
     staleTime: 30000,
-    refetchInterval: 60000,
+  });
+
+  // Fetch urgent signals
+  const { data: signals, isLoading: signalsLoading } = useQuery<Signal[]>({
+    queryKey: ['signals', 'urgent'],
+    queryFn: async () => {
+      const response = await apiClient.instance.get('/portfolios/signals?limit=5');
+      return response.data.strong_signals.map((s: any) => ({
+        id: s.id,
+        stockSymbol: s.stock_symbol,
+        signalType: s.signal_type,
+        strength: s.strength,
+        confidence: parseFloat(s.confidence),
+      }));
+    },
+    enabled: !!user?.id,
+    staleTime: 60000,
   });
 
   useEffect(() => {
@@ -182,182 +94,254 @@ export default function DashboardPage() {
     return null;
   }
 
+  const formatCurrency = (value: number) => {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value);
+  };
+
+  const getSignalColor = (type: string) => {
+    if (type === 'strong_buy' || type === 'buy') return 'text-emerald-400 bg-emerald-500/20';
+    if (type === 'strong_sell' || type === 'sell') return 'text-red-400 bg-red-500/20';
+    return 'text-amber-400 bg-amber-500/20';
+  };
+
   return (
     <MainLayout>
-      <div className="px-4 py-6 sm:px-0">
-        {/* Header */}
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Dashboard</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Welcome back, {user?.email?.split('@')[0] || 'User'}
-          </p>
-        </div>
-
-        {/* Stats Cards - Progressive Loading */}
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 mb-8">
-          <StatsCard
-            icon="📈"
-            label="Stocks Tracked"
-            value={dashboardSummary?.totalWatchedStocks || 0}
-            color="bg-indigo-500"
-            isLoading={summaryLoading}
-          />
-          <StatsCard
-            icon="🔍"
-            label="Total Analyses"
-            value={dashboardSummary?.totalAnalyses || 0}
-            color="bg-emerald-500"
-            isLoading={summaryLoading}
-          />
-          <StatsCard
-            icon="⏳"
-            label="Pending"
-            value={dashboardSummary?.pendingAnalyses || 0}
-            color="bg-amber-500"
-            isLoading={summaryLoading}
-          />
-          <StatsCard
-            icon="📅"
-            label="Active Schedules"
-            value={dashboardSummary?.activeSchedules || 0}
-            color="bg-violet-500"
-            isLoading={summaryLoading}
-          />
-        </div>
-
-        {/* Two Column Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-          {/* Top Recommendations */}
-          <div className="bg-white shadow-sm rounded-xl border border-gray-100 p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-gray-900">Top Recommendations</h2>
-              <Link href="/analysis" className="text-sm text-indigo-600 hover:text-indigo-700">
-                View All →
-              </Link>
-            </div>
-            {summaryLoading ? (
-              <RecommendationsSkeleton />
-            ) : dashboardSummary?.latestRecommendations && dashboardSummary.latestRecommendations.length > 0 ? (
-              <div className="space-y-4">
-                {dashboardSummary.latestRecommendations.slice(0, 3).map((rec) => (
-                  <RecommendationCard key={rec.id} rec={rec} />
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-8">
-                <p className="text-gray-500 mb-4">No recommendations yet</p>
-                <Link
-                  href="/stocks"
-                  className="text-sm text-indigo-600 hover:text-indigo-700"
-                >
-                  Create your first analysis →
-                </Link>
-              </div>
-            )}
-          </div>
-
-          {/* Recent Activity */}
-          <div className="bg-white shadow-sm rounded-xl border border-gray-100 p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-gray-900">Recent Activity</h2>
-              <Link href="/analysis" className="text-sm text-indigo-600 hover:text-indigo-700">
-                View All →
-              </Link>
-            </div>
-            {statsLoading ? (
-              <ActivitySkeleton />
-            ) : dashboardStats?.recentActivity && dashboardStats.recentActivity.length > 0 ? (
-              <div className="space-y-3">
-                {dashboardStats.recentActivity.slice(0, 5).map((activity) => (
-                  <div key={activity.id} className="flex items-center justify-between py-2 border-b border-gray-100 last:border-b-0">
-                    <div className="flex items-center space-x-2">
-                      <span className={`w-2 h-2 rounded-full ${
-                        activity.status === 'completed' ? 'bg-emerald-500' :
-                        activity.status === 'failed' ? 'bg-red-500' :
-                        'bg-amber-500'
-                      }`} />
-                      <span className="text-sm font-medium text-gray-900 capitalize">
-                        {activity.type}
-                      </span>
-                      <span className={`text-xs px-2 py-0.5 rounded-full ${
-                        activity.status === 'completed' ? 'bg-emerald-100 text-emerald-700' :
-                        activity.status === 'failed' ? 'bg-red-100 text-red-700' :
-                        'bg-amber-100 text-amber-700'
-                      }`}>
-                        {activity.status}
-                      </span>
-                    </div>
-                    <span className="text-xs text-gray-400">
-                      {new Date(activity.createdAt).toLocaleDateString()}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-8">
-                <p className="text-gray-500">No recent activity</p>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Widgets Grid - Lazy Loaded */}
-        {(widgets && widgets.length > 0) || widgetsLoading ? (
+      <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-900 to-slate-800 py-8">
+        <div className="max-w-7xl mx-auto px-4">
+          {/* Welcome Header */}
           <div className="mb-8">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-gray-900">Your Widgets</h2>
-              <Link href="/widgets/create" className="text-sm text-indigo-600 hover:text-indigo-700">
-                Add Widget →
-              </Link>
-            </div>
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {widgetsLoading ? (
-                <>
-                  <SkeletonCard />
-                  <SkeletonCard />
-                  <SkeletonCard />
-                </>
+            <h1 className="text-3xl font-bold text-white">
+              Welcome back, {user?.email?.split('@')[0] || 'Trader'} 👋
+            </h1>
+            <p className="text-slate-400 mt-1">Here's your portfolio overview</p>
+          </div>
+
+          {/* Portfolio Overview Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+            {/* Total Value */}
+            <div className="bg-gradient-to-br from-indigo-600 to-purple-700 rounded-xl p-6">
+              {portfolioLoading ? (
+                <Skeleton className="h-16 w-full bg-white/20" />
               ) : (
-                widgets?.map((widget) => (
-                  <WidgetRenderer key={widget.id} widget={widget} />
-                ))
+                <>
+                  <p className="text-white/80 text-sm">Total Portfolio Value</p>
+                  <p className="text-3xl font-bold text-white font-mono mt-2">
+                    {formatCurrency(portfolio?.totalValue || 0)}
+                  </p>
+                </>
+              )}
+            </div>
+
+            {/* Daily P&L */}
+            <div className="bg-slate-800/50 rounded-xl p-6 border border-slate-700/50">
+              {portfolioLoading ? (
+                <Skeleton className="h-16 w-full bg-slate-700" />
+              ) : (
+                <>
+                  <p className="text-slate-400 text-sm">Today's P&L</p>
+                  <p className={`text-3xl font-bold font-mono mt-2 ${
+                    (portfolio?.dailyPnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'
+                  }`}>
+                    {(portfolio?.dailyPnl || 0) >= 0 ? '+' : ''}{formatCurrency(portfolio?.dailyPnl || 0)}
+                  </p>
+                  <p className={`text-sm mt-1 ${
+                    (portfolio?.dailyPnlPercent || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'
+                  }`}>
+                    ({(portfolio?.dailyPnlPercent || 0) >= 0 ? '+' : ''}{(portfolio?.dailyPnlPercent || 0).toFixed(2)}%)
+                  </p>
+                </>
+              )}
+            </div>
+
+            {/* Cash Balance */}
+            <div className="bg-slate-800/50 rounded-xl p-6 border border-slate-700/50">
+              {portfolioLoading ? (
+                <Skeleton className="h-16 w-full bg-slate-700" />
+              ) : (
+                <>
+                  <p className="text-slate-400 text-sm">Cash Available</p>
+                  <p className="text-3xl font-bold text-white font-mono mt-2">
+                    {formatCurrency(portfolio?.cashBalance || 0)}
+                  </p>
+                </>
+              )}
+            </div>
+
+            {/* Positions */}
+            <div className="bg-slate-800/50 rounded-xl p-6 border border-slate-700/50">
+              {portfolioLoading ? (
+                <Skeleton className="h-16 w-full bg-slate-700" />
+              ) : (
+                <>
+                  <p className="text-slate-400 text-sm">Open Positions</p>
+                  <p className="text-3xl font-bold text-white mt-2">
+                    {portfolio?.positionsCount || 0}
+                  </p>
+                </>
               )}
             </div>
           </div>
-        ) : null}
 
-        {/* Quick Actions - Always visible */}
-        <div className="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-xl p-6 text-white">
-          <h2 className="text-lg font-semibold mb-4">Quick Actions</h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <Link
-              href="/stocks"
-              className="bg-white/20 hover:bg-white/30 rounded-lg p-4 text-center transition-colors"
-            >
-              <span className="block text-2xl mb-1">🔍</span>
-              <span className="text-sm">Search Stocks</span>
-            </Link>
-            <Link
-              href="/analysis/create"
-              className="bg-white/20 hover:bg-white/30 rounded-lg p-4 text-center transition-colors"
-            >
-              <span className="block text-2xl mb-1">📊</span>
-              <span className="text-sm">New Analysis</span>
-            </Link>
-            <Link
-              href="/schedules/create"
-              className="bg-white/20 hover:bg-white/30 rounded-lg p-4 text-center transition-colors"
-            >
-              <span className="block text-2xl mb-1">📅</span>
-              <span className="text-sm">New Schedule</span>
-            </Link>
-            <Link
-              href="/settings"
-              className="bg-white/20 hover:bg-white/30 rounded-lg p-4 text-center transition-colors"
-            >
-              <span className="block text-2xl mb-1">⚙️</span>
-              <span className="text-sm">Settings</span>
-            </Link>
+          {/* Two Column Layout */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+            {/* Trading Signals */}
+            <div className="bg-slate-800/50 rounded-xl border border-slate-700/50 overflow-hidden">
+              <div className="p-4 border-b border-slate-700/50 flex items-center justify-between">
+                <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+                  🚨 Hot Signals
+                </h2>
+                <Link href="/signals" className="text-sm text-indigo-400 hover:text-indigo-300">
+                  View All →
+                </Link>
+              </div>
+              {signalsLoading ? (
+                <div className="p-4 space-y-3">
+                  {[1, 2, 3].map((i) => (
+                    <Skeleton key={i} className="h-16 w-full bg-slate-700" />
+                  ))}
+                </div>
+              ) : signals && signals.length > 0 ? (
+                <div className="divide-y divide-slate-700/50">
+                  {signals.map((signal) => (
+                    <Link
+                      key={signal.id}
+                      href={`/stocks/${signal.stockSymbol}`}
+                      className="flex items-center justify-between p-4 hover:bg-slate-700/30 transition-colors"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className={`px-3 py-1 rounded-full text-sm font-semibold ${getSignalColor(signal.signalType)}`}>
+                          {signal.signalType.replace('_', ' ').toUpperCase()}
+                        </span>
+                        <span className="text-white font-semibold">{signal.stockSymbol}</span>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-white font-bold">{signal.strength}/10</p>
+                        <p className="text-slate-400 text-xs">{(signal.confidence * 100).toFixed(0)}% conf</p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-8 text-center">
+                  <p className="text-slate-400">No signals yet. Run AI analyses to generate signals.</p>
+                  <Link href="/stocks" className="text-indigo-400 hover:text-indigo-300 text-sm mt-2 inline-block">
+                    Search Stocks →
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            {/* Recent Recommendations */}
+            <div className="bg-slate-800/50 rounded-xl border border-slate-700/50 overflow-hidden">
+              <div className="p-4 border-b border-slate-700/50 flex items-center justify-between">
+                <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+                  💡 Latest Recommendations
+                </h2>
+                <Link href="/analysis" className="text-sm text-indigo-400 hover:text-indigo-300">
+                  View All →
+                </Link>
+              </div>
+              {summaryLoading ? (
+                <div className="p-4 space-y-3">
+                  {[1, 2, 3].map((i) => (
+                    <Skeleton key={i} className="h-20 w-full bg-slate-700" />
+                  ))}
+                </div>
+              ) : dashboardSummary?.latestRecommendations && dashboardSummary.latestRecommendations.length > 0 ? (
+                <div className="divide-y divide-slate-700/50">
+                  {dashboardSummary.latestRecommendations.slice(0, 3).map((rec) => (
+                    <div key={rec.id} className="p-4">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className={`px-3 py-1 rounded-full text-sm font-semibold ${getSignalColor(rec.recommendationType)}`}>
+                          {rec.recommendationType.replace('_', ' ').toUpperCase()}
+                        </span>
+                        <span className="text-white font-bold">{rec.score.toFixed(1)}/10</span>
+                      </div>
+                      <p className="text-slate-300 text-sm line-clamp-2">{rec.reasoning}</p>
+                      <p className="text-slate-500 text-xs mt-2">
+                        {new Date(rec.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-8 text-center">
+                  <p className="text-slate-400">No recommendations yet</p>
+                  <Link href="/analysis/create" className="text-indigo-400 hover:text-indigo-300 text-sm mt-2 inline-block">
+                    Create Analysis →
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Quick Actions */}
+          <div className="bg-gradient-to-r from-slate-800 to-slate-800/50 rounded-xl p-6 border border-slate-700/50">
+            <h2 className="text-lg font-semibold text-white mb-4">⚡ Quick Actions</h2>
+            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+              <Link
+                href="/stocks"
+                className="bg-slate-700/50 hover:bg-slate-700 rounded-xl p-4 text-center transition-colors"
+              >
+                <span className="block text-2xl mb-2">🔍</span>
+                <span className="text-sm text-slate-300">Search Stocks</span>
+              </Link>
+              <Link
+                href="/wallet"
+                className="bg-slate-700/50 hover:bg-slate-700 rounded-xl p-4 text-center transition-colors"
+              >
+                <span className="block text-2xl mb-2">💰</span>
+                <span className="text-sm text-slate-300">Wallet</span>
+              </Link>
+              <Link
+                href="/signals"
+                className="bg-slate-700/50 hover:bg-slate-700 rounded-xl p-4 text-center transition-colors"
+              >
+                <span className="block text-2xl mb-2">🚨</span>
+                <span className="text-sm text-slate-300">Signals</span>
+              </Link>
+              <Link
+                href="/famous-portfolios"
+                className="bg-slate-700/50 hover:bg-slate-700 rounded-xl p-4 text-center transition-colors"
+              >
+                <span className="block text-2xl mb-2">👑</span>
+                <span className="text-sm text-slate-300">Famous Portfolios</span>
+              </Link>
+              <Link
+                href="/analysis/create"
+                className="bg-slate-700/50 hover:bg-slate-700 rounded-xl p-4 text-center transition-colors"
+              >
+                <span className="block text-2xl mb-2">🤖</span>
+                <span className="text-sm text-slate-300">New Analysis</span>
+              </Link>
+              <Link
+                href="/profile"
+                className="bg-slate-700/50 hover:bg-slate-700 rounded-xl p-4 text-center transition-colors"
+              >
+                <span className="block text-2xl mb-2">👤</span>
+                <span className="text-sm text-slate-300">Profile</span>
+              </Link>
+            </div>
+          </div>
+
+          {/* Stats Grid */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-8">
+            <div className="bg-slate-800/30 rounded-lg p-4 text-center">
+              <p className="text-2xl font-bold text-white">{dashboardSummary?.totalWatchedStocks || 0}</p>
+              <p className="text-sm text-slate-400">Stocks Tracked</p>
+            </div>
+            <div className="bg-slate-800/30 rounded-lg p-4 text-center">
+              <p className="text-2xl font-bold text-white">{dashboardSummary?.totalAnalyses || 0}</p>
+              <p className="text-sm text-slate-400">Total Analyses</p>
+            </div>
+            <div className="bg-slate-800/30 rounded-lg p-4 text-center">
+              <p className="text-2xl font-bold text-amber-400">{dashboardSummary?.pendingAnalyses || 0}</p>
+              <p className="text-sm text-slate-400">Pending</p>
+            </div>
+            <div className="bg-slate-800/30 rounded-lg p-4 text-center">
+              <p className="text-2xl font-bold text-indigo-400">{dashboardSummary?.activeSchedules || 0}</p>
+              <p className="text-sm text-slate-400">Active Schedules</p>
+            </div>
           </div>
         </div>
       </div>

@@ -1,8 +1,8 @@
 /**
- * Main Layout Component
+ * Main Layout Component - Modern Trading Platform Design
  * Clean Architecture - Presentation Layer
  */
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useAuthStore } from '@/application/stores/authStore';
@@ -12,9 +12,23 @@ interface MainLayoutProps {
   children: ReactNode;
 }
 
+const NavLink = ({ href, active, children }: { href: string; active: boolean; children: ReactNode }) => (
+  <Link
+    href={href}
+    className={`inline-flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+      active
+        ? 'bg-indigo-600 text-white'
+        : 'text-slate-300 hover:bg-slate-700 hover:text-white'
+    }`}
+  >
+    {children}
+  </Link>
+);
+
 export default function MainLayout({ children }: MainLayoutProps) {
   const router = useRouter();
   const { user, logout, isAuthenticated } = useAuthStore();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogout = async () => {
     await logout();
@@ -23,132 +37,168 @@ export default function MainLayout({ children }: MainLayoutProps) {
 
   const isAdmin = user?.role === UserRole.ADMIN;
   const isPremium = user?.role === UserRole.PREMIUM || isAdmin;
+  
+  const isActive = (path: string) => router.pathname === path || router.pathname.startsWith(path + '/');
+
+  const navItems = [
+    { href: '/dashboard', label: '📊 Dashboard', icon: '📊' },
+    { href: '/stocks', label: '📈 Stocks', icon: '📈' },
+    { href: '/signals', label: '🚨 Signals', icon: '🚨' },
+    { href: '/wallet', label: '💰 Wallet', icon: '💰' },
+    { href: '/famous-portfolios', label: '👑 Portfolios', icon: '👑' },
+    { href: '/analysis', label: '🤖 Analysis', icon: '🤖' },
+  ];
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-slate-900">
       {/* Navigation */}
-      <nav className="bg-white shadow-sm border-b">
+      <nav className="bg-slate-800/80 backdrop-blur-lg border-b border-slate-700/50 sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between h-16">
-            <div className="flex">
-              <Link href="/dashboard" className="flex items-center px-2 py-2 text-xl font-bold text-primary-600">
-                AI Stock Analyzer
+            {/* Logo & Main Nav */}
+            <div className="flex items-center gap-8">
+              <Link 
+                href="/dashboard" 
+                className="flex items-center gap-2 text-xl font-bold text-white"
+              >
+                <span className="text-2xl">📊</span>
+                <span className="hidden sm:inline bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent">
+                  AI Stock Analyzer
+                </span>
               </Link>
-              <div className="hidden sm:ml-6 sm:flex sm:space-x-8">
-                <Link
-                  href="/dashboard"
-                  className={`inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium ${
-                    router.pathname === '/dashboard'
-                      ? 'border-primary-500 text-gray-900'
-                      : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                  }`}
-                >
-                  Dashboard
-                </Link>
-                <Link
-                  href="/stocks"
-                  className={`inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium ${
-                    router.pathname.startsWith('/stocks')
-                      ? 'border-primary-500 text-gray-900'
-                      : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                  }`}
-                >
-                  Stocks
-                </Link>
-                <Link
-                  href="/analysis"
-                  className={`inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium ${
-                    router.pathname.startsWith('/analysis')
-                      ? 'border-primary-500 text-gray-900'
-                      : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                  }`}
-                >
-                  Analysis
-                </Link>
-                <Link
-                  href="/schedules"
-                  className={`inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium ${
-                    router.pathname.startsWith('/schedules')
-                      ? 'border-primary-500 text-gray-900'
-                      : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                  }`}
-                >
-                  Schedules
-                </Link>
-                <Link
-                  href="/widgets"
-                  className={`inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium ${
-                    router.pathname.startsWith('/widgets')
-                      ? 'border-primary-500 text-gray-900'
-                      : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                  }`}
-                >
-                  Widgets
-                </Link>
+              
+              {/* Desktop Nav */}
+              <div className="hidden lg:flex items-center gap-1">
+                {navItems.map((item) => (
+                  <NavLink key={item.href} href={item.href} active={isActive(item.href)}>
+                    {item.label}
+                  </NavLink>
+                ))}
+                
                 {isAdmin && (
                   <>
-                    <Link
-                      href="/admin"
-                      className={`inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium ${
-                        router.pathname.startsWith('/admin')
-                          ? 'border-primary-500 text-gray-900'
-                          : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                      }`}
-                    >
-                      Admin
-                    </Link>
-                    <Link
-                      href="/monitoring"
-                      className={`inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium ${
-                        router.pathname.startsWith('/monitoring')
-                          ? 'border-primary-500 text-gray-900'
-                          : 'border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700'
-                      }`}
-                    >
-                      Monitoring
-                    </Link>
+                    <NavLink href="/admin" active={isActive('/admin')}>
+                      ⚙️ Admin
+                    </NavLink>
+                    <NavLink href="/monitoring" active={isActive('/monitoring')}>
+                      📡 Monitor
+                    </NavLink>
                   </>
                 )}
               </div>
             </div>
-            <div className="flex items-center space-x-4">
-              <Link
-                href="/settings"
-                className="text-gray-500 hover:text-gray-700 px-3 py-2 text-sm font-medium"
-              >
-                Settings
-              </Link>
-              {user && (
-                <div className="flex items-center space-x-2">
-                  <span className="text-sm text-gray-700">{user.email}</span>
+
+            {/* Right Side */}
+            <div className="flex items-center gap-3">
+              {/* Quick Actions */}
+              <div className="hidden md:flex items-center gap-2">
+                <Link
+                  href="/analysis/create"
+                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg transition-colors"
+                >
+                  + New Analysis
+                </Link>
+              </div>
+
+              {/* User Menu */}
+              <div className="flex items-center gap-3">
+                <Link
+                  href="/settings"
+                  className="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-slate-700 transition-colors"
+                  title="Settings"
+                >
+                  ⚙️
+                </Link>
+                
+                <Link
+                  href="/profile"
+                  className="flex items-center gap-2 px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg transition-colors"
+                >
+                  <div className="w-7 h-7 bg-indigo-600 rounded-full flex items-center justify-center text-white text-sm font-bold">
+                    {user?.email?.charAt(0).toUpperCase() || 'U'}
+                  </div>
+                  <span className="hidden sm:inline text-sm text-white">
+                    {user?.email?.split('@')[0] || 'User'}
+                  </span>
                   {isPremium && (
-                    <span className="px-2 py-1 text-xs font-semibold text-purple-700 bg-purple-100 rounded">
-                      Premium
+                    <span className="px-1.5 py-0.5 text-xs font-semibold text-amber-300 bg-amber-500/20 rounded">
+                      ⭐
                     </span>
                   )}
-                  {isAdmin && (
-                    <span className="px-2 py-1 text-xs font-semibold text-red-700 bg-red-100 rounded">
-                      Admin
-                    </span>
-                  )}
-                </div>
-              )}
+                </Link>
+                
+                <button
+                  onClick={handleLogout}
+                  className="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-slate-700 transition-colors"
+                  title="Logout"
+                >
+                  🚪
+                </button>
+              </div>
+
+              {/* Mobile Menu Button */}
               <button
-                onClick={handleLogout}
-                className="text-gray-500 hover:text-gray-700 px-3 py-2 text-sm font-medium"
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                className="lg:hidden p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-700"
               >
-                Logout
+                {mobileMenuOpen ? '✕' : '☰'}
               </button>
             </div>
           </div>
         </div>
+
+        {/* Mobile Menu */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden border-t border-slate-700/50 bg-slate-800/95 backdrop-blur-lg">
+            <div className="px-4 py-4 space-y-2">
+              {navItems.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={`block px-4 py-3 rounded-lg text-sm font-medium ${
+                    isActive(item.href)
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              ))}
+              {isAdmin && (
+                <>
+                  <Link
+                    href="/admin"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="block px-4 py-3 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-700"
+                  >
+                    ⚙️ Admin
+                  </Link>
+                  <Link
+                    href="/monitoring"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="block px-4 py-3 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-700"
+                  >
+                    📡 Monitoring
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </nav>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
-        {children}
-      </main>
+      <main>{children}</main>
+
+      {/* Footer */}
+      <footer className="bg-slate-800/50 border-t border-slate-700/50 py-6 mt-12">
+        <div className="max-w-7xl mx-auto px-4 text-center">
+          <p className="text-slate-500 text-sm">
+            AI Stock Analyzer • Real-time market data • SEC 13F filings
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }
-

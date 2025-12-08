@@ -12,7 +12,7 @@ import { ApiClient } from '@/infrastructure/clients/ApiClient';
 import { AuthService } from '@/infrastructure/services/AuthService';
 import { WebSocketClient } from '@/infrastructure/clients/WebSocketClient';
 import { StockDetail } from '@/domain/entities/Stock';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Button from '@/presentation/components/common/Button';
 import { notificationService } from '@/infrastructure/services/NotificationService';
 import {
@@ -186,6 +186,167 @@ const RecommendationBadge = memo(({ type, score, confidence }: {
   );
 });
 RecommendationBadge.displayName = 'RecommendationBadge';
+
+// Quick Trade Panel with Buy/Sell functionality
+const QuickTradePanel = memo(({ 
+  symbol, 
+  stockName,
+  currentPrice,
+  recommendation 
+}: { 
+  symbol: string;
+  stockName: string;
+  currentPrice: number;
+  recommendation?: string;
+}) => {
+  const [showModal, setShowModal] = useState(false);
+  const [tradeType, setTradeType] = useState<'buy' | 'sell'>('buy');
+  const [shares, setShares] = useState('');
+  const queryClient = useQueryClient();
+
+  const tradeMutation = useMutation({
+    mutationFn: async (data: { type: 'buy' | 'sell'; shares: number }) => {
+      const endpoint = data.type === 'buy' ? '/wallet/buy' : '/wallet/sell';
+      const response = await apiClient.instance.post(endpoint, {
+        stock_symbol: symbol,
+        shares: data.shares,
+      });
+      return response.data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['wallet'] });
+      queryClient.invalidateQueries({ queryKey: ['positions'] });
+      notificationService.success(data.message);
+      setShowModal(false);
+      setShares('');
+    },
+    onError: (error: any) => {
+      notificationService.error(error.response?.data?.detail || 'Trade failed');
+    },
+  });
+
+  const handleTrade = () => {
+    const sharesNum = parseFloat(shares);
+    if (isNaN(sharesNum) || sharesNum <= 0) {
+      notificationService.error('Please enter a valid number of shares');
+      return;
+    }
+    tradeMutation.mutate({ type: tradeType, shares: sharesNum });
+  };
+
+  const estimatedTotal = parseFloat(shares) * currentPrice || 0;
+
+  const getRecommendationStyle = () => {
+    if (recommendation === 'strong_buy' || recommendation === 'buy') {
+      return 'border-emerald-500/50 bg-emerald-500/10';
+    }
+    if (recommendation === 'strong_sell' || recommendation === 'sell') {
+      return 'border-red-500/50 bg-red-500/10';
+    }
+    return 'border-slate-700/50 bg-slate-800/50';
+  };
+
+  return (
+    <>
+      <div className={`rounded-xl p-4 mb-6 border ${getRecommendationStyle()}`}>
+        <div className="flex items-center justify-between flex-wrap gap-4">
+          <div className="flex items-center gap-4">
+            <span className="text-2xl">💰</span>
+            <div>
+              <p className="text-white font-semibold">Quick Trade</p>
+              <p className="text-slate-400 text-sm">
+                {recommendation === 'strong_buy' && '🚀 AI strongly recommends buying'}
+                {recommendation === 'buy' && '📈 AI recommends buying'}
+                {recommendation === 'hold' && '⏸️ AI recommends holding'}
+                {recommendation === 'sell' && '📉 AI recommends selling'}
+                {recommendation === 'strong_sell' && '🔻 AI strongly recommends selling'}
+                {!recommendation && 'Trade this stock with virtual money'}
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={() => { setTradeType('buy'); setShowModal(true); }}
+              className="px-6 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg transition-colors"
+            >
+              📈 Buy
+            </button>
+            <button
+              onClick={() => { setTradeType('sell'); setShowModal(true); }}
+              className="px-6 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-lg transition-colors"
+            >
+              📉 Sell
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Trade Modal */}
+      {showModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+          <div className="bg-slate-800 rounded-2xl p-6 max-w-md w-full mx-4 border border-slate-700">
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-xl font-bold text-white">
+                {tradeType === 'buy' ? '📈 Buy' : '📉 Sell'} {symbol}
+              </h2>
+              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white text-xl">
+                ×
+              </button>
+            </div>
+
+            <div className="bg-slate-700/50 rounded-lg p-4 mb-4">
+              <p className="text-slate-400 text-sm">Current Price</p>
+              <p className="text-2xl font-bold text-white font-mono">
+                ${currentPrice.toFixed(2)}
+              </p>
+            </div>
+
+            <div className="mb-4">
+              <label className="block text-sm text-slate-400 mb-2">Shares</label>
+              <input
+                type="number"
+                value={shares}
+                onChange={(e) => setShares(e.target.value)}
+                placeholder="100"
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-white text-xl font-mono focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="bg-slate-700/30 rounded-lg p-3 mb-6">
+              <div className="flex justify-between text-sm">
+                <span className="text-slate-400">Estimated Total</span>
+                <span className="text-white font-mono font-semibold">
+                  ${estimatedTotal.toFixed(2)}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                onClick={handleTrade}
+                disabled={tradeMutation.isPending}
+                className={`flex-1 py-3 rounded-lg font-semibold transition-colors ${
+                  tradeType === 'buy' 
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'bg-red-600 hover:bg-red-700 text-white'
+                } disabled:opacity-50`}
+              >
+                {tradeMutation.isPending ? 'Processing...' : `${tradeType === 'buy' ? 'Buy' : 'Sell'} ${symbol}`}
+              </button>
+              <button
+                onClick={() => setShowModal(false)}
+                className="flex-1 py-3 bg-slate-700 hover:bg-slate-600 text-white rounded-lg font-semibold transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+});
+QuickTradePanel.displayName = 'QuickTradePanel';
 
 // Analysis card
 const AnalysisCard = memo(({ analysis }: { analysis: any }) => {
@@ -436,6 +597,14 @@ export default function StockDetailPage() {
           <div className="mb-6">
             <MarketStats stockDetail={stockDetail} />
           </div>
+
+          {/* Quick Trade Buttons */}
+          <QuickTradePanel 
+            symbol={stockDetail.symbol} 
+            stockName={stockDetail.name}
+            currentPrice={currentPrice}
+            recommendation={stockDetail.latestRecommendation?.recommendationType}
+          />
 
           {/* Time Period Selector */}
           <div className="flex items-center justify-between mb-4">
