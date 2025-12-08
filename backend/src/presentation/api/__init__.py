@@ -17,6 +17,8 @@ from .recommendations import router as recommendations_router
 from .stock_detail import router as stock_detail_router
 from .admin import router as admin_router
 from .monitoring import router as monitoring_router
+from .wallet import router as wallet_router
+from .portfolios import router as portfolios_router
 
 router.include_router(auth_router, prefix="/auth", tags=["Authentication"])
 router.include_router(websocket_router, tags=["WebSocket"])
@@ -31,4 +33,6 @@ router.include_router(realtime_router, prefix="/dashboard", tags=["Real-time Das
 router.include_router(recommendations_router, prefix="/recommendations", tags=["Recommendations"])
 router.include_router(admin_router, tags=["Admin"])
 router.include_router(monitoring_router, tags=["Monitoring"])
+router.include_router(wallet_router, tags=["Wallet & Trading"])
+router.include_router(portfolios_router, tags=["Portfolios & Signals"])
 
