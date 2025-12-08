@@ -11,8 +11,14 @@ export class ApiClient {
 
   constructor(baseURL: string, authService: IAuthService) {
     this.authService = authService;
+    
+    // Ensure baseURL includes /api/v1 prefix
+    const apiBaseURL = baseURL.endsWith('/api/v1') 
+      ? baseURL 
+      : `${baseURL}/api/v1`;
+    
     this.client = axios.create({
-      baseURL,
+      baseURL: apiBaseURL,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -46,7 +52,7 @@ export class ApiClient {
           try {
             const refreshToken = await this.authService.getRefreshToken();
             if (refreshToken) {
-              const response = await axios.post(`${this.client.defaults.baseURL}/api/v1/auth/refresh`, {
+              const response = await axios.post(`${this.client.defaults.baseURL}/auth/refresh`, {
                 refresh_token: refreshToken,
               });
 
