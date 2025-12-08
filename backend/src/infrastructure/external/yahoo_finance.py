@@ -180,6 +180,12 @@ class YahooFinanceClient:
     
     async def get_current_price(self, symbol: str) -> Optional[Dict[str, Any]]:
         """Get real-time current stock price from Yahoo Finance"""
+        # Try HTTP API first (more reliable in Docker)
+        price_data = await self._get_price_via_http(symbol)
+        if price_data:
+            return price_data
+        
+        # Fallback to yfinance library
         max_retries = self._max_retries
         
         for attempt in range(max_retries):
@@ -194,7 +200,7 @@ class YahooFinanceClient:
                     data = ticker.history(period="5d", interval="1d")
                 
                 if data.empty:
-                    logger.warning(f"No price data available for {symbol}")
+                    logger.warning(f"No price data available for {symbol} via yfinance")
                     if attempt < max_retries - 1:
                         await asyncio.sleep(self._retry_delay * (attempt + 1))
                         continue
@@ -213,8 +219,75 @@ class YahooFinanceClient:
                 }
                 
             except Exception as e:
-                logger.warning(f"Error fetching price for {symbol} (attempt {attempt + 1}): {e}")
+                logger.warning(f"Error fetching price for {symbol} via yfinance (attempt {attempt + 1}): {e}")
                 if attempt < max_retries - 1:
+                    await asyncio.sleep(self._retry_delay * (attempt + 1))
+        
+        return None
+    
+    async def _get_price_via_http(self, symbol: str) -> Optional[Dict[str, Any]]:
+        """Get price data via direct HTTP request to Yahoo Finance"""
+        quote_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol.upper()}"
+        
+        for attempt in range(self._max_retries):
+            try:
+                headers = {
+                    'User-Agent': self._get_random_user_agent(),
+                    'Accept': 'application/json',
+                    'Accept-Language': 'en-US,en;q=0.9',
+                }
+                
+                params = {
+                    'interval': '1d',
+                    'range': '5d',
+                }
+                
+                timeout = aiohttp.ClientTimeout(total=15)
+                async with aiohttp.ClientSession(headers=headers) as session:
+                    async with session.get(quote_url, params=params, timeout=timeout) as response:
+                        if response.status == 200:
+                            data = await response.json()
+                            
+                            result = data.get('chart', {}).get('result', [])
+                            if result:
+                                meta = result[0].get('meta', {})
+                                quote = result[0].get('indicators', {}).get('quote', [{}])[0]
+                                
+                                # Get the latest available price
+                                close_prices = quote.get('close', [])
+                                open_prices = quote.get('open', [])
+                                high_prices = quote.get('high', [])
+                                low_prices = quote.get('low', [])
+                                volumes = quote.get('volume', [])
+                                
+                                # Find the last non-null values
+                                price = None
+                                for i in range(len(close_prices) - 1, -1, -1):
+                                    if close_prices[i] is not None:
+                                        price = close_prices[i]
+                                        idx = i
+                                        break
+                                
+                                if price is not None:
+                                    return {
+                                        'price': float(price),
+                                        'volume': int(volumes[idx]) if idx < len(volumes) and volumes[idx] else 0,
+                                        'timestamp': datetime.utcnow(),
+                                        'open': float(open_prices[idx]) if idx < len(open_prices) and open_prices[idx] else float(price),
+                                        'high': float(high_prices[idx]) if idx < len(high_prices) and high_prices[idx] else float(price),
+                                        'low': float(low_prices[idx]) if idx < len(low_prices) and low_prices[idx] else float(price),
+                                        'close': float(price),
+                                    }
+                        
+                        elif response.status == 429:
+                            wait_time = self._retry_delay * (attempt + 1)
+                            logger.warning(f"Rate limited on price fetch, waiting {wait_time}s...")
+                            await asyncio.sleep(wait_time)
+                            continue
+                            
+            except Exception as e:
+                logger.warning(f"HTTP price fetch error for {symbol} (attempt {attempt + 1}): {e}")
+                if attempt < self._max_retries - 1:
                     await asyncio.sleep(self._retry_delay * (attempt + 1))
         
         return None
