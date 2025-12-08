@@ -1,0 +1,274 @@
+"""
+Market Screener - Discover stocks across the entire market
+Uses Yahoo Finance real-time screener API
+NO hardcoded stocks - 100% dynamic from real market data
+"""
+import aiohttp
+import asyncio
+import logging
+from typing import List, Dict, Any, Optional
+from datetime import datetime
+
+logger = logging.getLogger(__name__)
+
+
+class MarketScreener:
+    """
+    Real-time market screener using Yahoo Finance
+    Discovers stocks based on various criteria
+    """
+    
+    USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+    
+    # Yahoo Finance Screener endpoints
+    SCREENER_URL = "https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved"
+    QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
+    TRENDING_URL = "https://query1.finance.yahoo.com/v1/finance/trending/US"
+    MOVERS_URL = "https://query1.finance.yahoo.com/v1/finance/marketSummary"
+    
+    # Screener types available from Yahoo
+    SCREENER_TYPES = {
+        "day_gainers": "Day Gainers - Stocks up more than 3%",
+        "day_losers": "Day Losers - Stocks down more than 3%",
+        "most_actives": "Most Active - Highest trading volume",
+        "undervalued_growth_stocks": "Undervalued Growth - Low P/E with growth",
+        "growth_technology_stocks": "Growth Tech - Technology sector growth",
+        "undervalued_large_caps": "Undervalued Large Caps - Big companies, low valuation",
+        "aggressive_small_caps": "Aggressive Small Caps - High risk, high reward",
+        "small_cap_gainers": "Small Cap Gainers - Small companies moving up",
+        "top_mutual_funds": "Top Mutual Funds",
+        "portfolio_anchors": "Portfolio Anchors - Stable dividend stocks",
+        "solid_large_growth_funds": "Solid Large Growth Funds",
+        "solid_midcap_growth_funds": "Solid Midcap Growth Funds",
+        "conservative_foreign_funds": "Conservative Foreign Funds",
+        "high_yield_bond": "High Yield Bonds",
+    }
+    
+    # Risk-based screener mapping
+    RISK_PROFILES = {
+        "conservative": ["portfolio_anchors", "undervalued_large_caps", "high_yield_bond"],
+        "moderate": ["undervalued_growth_stocks", "most_actives", "solid_large_growth_funds"],
+        "aggressive": ["aggressive_small_caps", "growth_technology_stocks", "small_cap_gainers"],
+        "very_aggressive": ["day_gainers", "aggressive_small_caps", "growth_technology_stocks"],
+    }
+    
+    def __init__(self):
+        self._cache = {}
+        self._cache_ttl = 300  # 5 minutes
+    
+    def _get_headers(self) -> dict:
+        return {
+            'User-Agent': self.USER_AGENT,
+            'Accept': 'application/json',
+        }
+    
+    async def _http_get(self, url: str, params: dict = None) -> Optional[dict]:
+        """Make HTTP GET request"""
+        try:
+            timeout = aiohttp.ClientTimeout(total=15)
+            async with aiohttp.ClientSession(headers=self._get_headers()) as session:
+                async with session.get(url, params=params, timeout=timeout) as response:
+                    if response.status == 200:
+                        return await response.json()
+                    else:
+                        logger.warning(f"HTTP {response.status} for {url}")
+        except asyncio.TimeoutError:
+            logger.warning(f"Timeout for {url}")
+        except Exception as e:
+            logger.error(f"Error fetching {url}: {e}")
+        return None
+    
+    async def get_screener(self, screener_type: str, count: int = 25) -> List[Dict[str, Any]]:
+        """
+        Get stocks from a specific Yahoo Finance screener
+        Returns real market data, no hardcoded values
+        """
+        cache_key = f"screener_{screener_type}_{count}"
+        
+        # Check cache
+        if cache_key in self._cache:
+            cached_time, cached_data = self._cache[cache_key]
+            if (datetime.utcnow() - cached_time).seconds < self._cache_ttl:
+                return cached_data
+        
+        url = f"{self.SCREENER_URL}?scrIds={screener_type}&count={count}"
+        data = await self._http_get(url)
+        
+        if not data:
+            return []
+        
+        results = []
+        try:
+            quotes = data.get('finance', {}).get('result', [{}])[0].get('quotes', [])
+            
+            for quote in quotes:
+                results.append({
+                    'symbol': quote.get('symbol', ''),
+                    'name': quote.get('shortName') or quote.get('longName', ''),
+                    'price': quote.get('regularMarketPrice', 0),
+                    'change': quote.get('regularMarketChange', 0),
+                    'change_percent': quote.get('regularMarketChangePercent', 0),
+                    'volume': quote.get('regularMarketVolume', 0),
+                    'market_cap': quote.get('marketCap', 0),
+                    'pe_ratio': quote.get('trailingPE'),
+                    'sector': quote.get('sector', ''),
+                    'industry': quote.get('industry', ''),
+                    'fifty_two_week_high': quote.get('fiftyTwoWeekHigh'),
+                    'fifty_two_week_low': quote.get('fiftyTwoWeekLow'),
+                })
+            
+            # Cache results
+            self._cache[cache_key] = (datetime.utcnow(), results)
+            
+        except Exception as e:
+            logger.error(f"Error parsing screener data: {e}")
+        
+        return results
+    
+    async def get_trending(self, count: int = 20) -> List[Dict[str, Any]]:
+        """Get real trending stocks from Yahoo Finance"""
+        data = await self._http_get(self.TRENDING_URL)
+        
+        if not data:
+            return []
+        
+        results = []
+        try:
+            quotes = data.get('finance', {}).get('result', [{}])[0].get('quotes', [])
+            symbols = [q.get('symbol') for q in quotes if q.get('symbol')][:count]
+            
+            # Get full quote data for these symbols
+            if symbols:
+                quote_data = await self._http_get(
+                    self.QUOTE_URL,
+                    params={'symbols': ','.join(symbols)}
+                )
+                
+                if quote_data:
+                    for quote in quote_data.get('quoteResponse', {}).get('result', []):
+                        results.append({
+                            'symbol': quote.get('symbol', ''),
+                            'name': quote.get('shortName') or quote.get('longName', ''),
+                            'price': quote.get('regularMarketPrice', 0),
+                            'change': quote.get('regularMarketChange', 0),
+                            'change_percent': quote.get('regularMarketChangePercent', 0),
+                            'volume': quote.get('regularMarketVolume', 0),
+                            'market_cap': quote.get('marketCap', 0),
+                        })
+        except Exception as e:
+            logger.error(f"Error getting trending: {e}")
+        
+        return results
+    
+    async def get_day_gainers(self, count: int = 25) -> List[Dict[str, Any]]:
+        """Get today's top gaining stocks"""
+        return await self.get_screener("day_gainers", count)
+    
+    async def get_day_losers(self, count: int = 25) -> List[Dict[str, Any]]:
+        """Get today's top losing stocks"""
+        return await self.get_screener("day_losers", count)
+    
+    async def get_most_active(self, count: int = 25) -> List[Dict[str, Any]]:
+        """Get most actively traded stocks"""
+        return await self.get_screener("most_actives", count)
+    
+    async def get_by_risk_profile(
+        self, 
+        risk_level: str, 
+        count: int = 10
+    ) -> Dict[str, List[Dict[str, Any]]]:
+        """
+        Get stocks matching a user's risk profile
+        
+        risk_level: conservative, moderate, aggressive, very_aggressive
+        """
+        if risk_level not in self.RISK_PROFILES:
+            risk_level = "moderate"
+        
+        screener_types = self.RISK_PROFILES[risk_level]
+        results = {}
+        
+        for screener_type in screener_types:
+            stocks = await self.get_screener(screener_type, count)
+            results[screener_type] = stocks
+            await asyncio.sleep(0.3)  # Rate limit
+        
+        return results
+    
+    async def discover_stocks(
+        self,
+        sector: str = None,
+        min_price: float = None,
+        max_price: float = None,
+        min_volume: int = None,
+        min_market_cap: int = None,
+        risk_level: str = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        Advanced stock discovery with filters
+        Combines multiple screeners for comprehensive results
+        """
+        all_stocks = []
+        
+        # Get from multiple sources
+        if risk_level:
+            risk_stocks = await self.get_by_risk_profile(risk_level, 15)
+            for stocks in risk_stocks.values():
+                all_stocks.extend(stocks)
+        else:
+            # Default: get most active and gainers
+            active = await self.get_most_active(20)
+            gainers = await self.get_day_gainers(20)
+            trending = await self.get_trending(20)
+            
+            all_stocks.extend(active)
+            all_stocks.extend(gainers)
+            all_stocks.extend(trending)
+        
+        # Remove duplicates
+        seen = set()
+        unique_stocks = []
+        for stock in all_stocks:
+            if stock['symbol'] not in seen:
+                seen.add(stock['symbol'])
+                unique_stocks.append(stock)
+        
+        # Apply filters
+        filtered = []
+        for stock in unique_stocks:
+            if sector and stock.get('sector', '').lower() != sector.lower():
+                continue
+            if min_price and stock.get('price', 0) < min_price:
+                continue
+            if max_price and stock.get('price', 0) > max_price:
+                continue
+            if min_volume and stock.get('volume', 0) < min_volume:
+                continue
+            if min_market_cap and stock.get('market_cap', 0) < min_market_cap:
+                continue
+            filtered.append(stock)
+        
+        return filtered if filtered else unique_stocks[:30]
+    
+    async def get_sector_leaders(self, sector: str, count: int = 10) -> List[Dict[str, Any]]:
+        """Get top stocks in a specific sector"""
+        # Get from growth and value screeners
+        growth = await self.get_screener("undervalued_growth_stocks", 50)
+        
+        # Filter by sector
+        sector_stocks = [s for s in growth if sector.lower() in s.get('sector', '').lower()]
+        
+        return sector_stocks[:count]
+    
+    def get_available_screeners(self) -> Dict[str, str]:
+        """Get list of available screener types"""
+        return self.SCREENER_TYPES.copy()
+    
+    def get_risk_profiles(self) -> Dict[str, List[str]]:
+        """Get available risk profiles and their screeners"""
+        return self.RISK_PROFILES.copy()
+
+
+# Singleton instance
+market_screener = MarketScreener()
+

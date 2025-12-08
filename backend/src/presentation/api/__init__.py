@@ -19,6 +19,8 @@ from .admin import router as admin_router
 from .monitoring import router as monitoring_router
 from .wallet import router as wallet_router
 from .portfolios import router as portfolios_router
+from .market_screener import router as market_screener_router
+from .risk_profile import router as risk_profile_router
 
 router.include_router(auth_router, prefix="/auth", tags=["Authentication"])
 router.include_router(websocket_router, tags=["WebSocket"])
@@ -35,4 +37,6 @@ router.include_router(admin_router, tags=["Admin"])
 router.include_router(monitoring_router, tags=["Monitoring"])
 router.include_router(wallet_router, tags=["Wallet & Trading"])
 router.include_router(portfolios_router, tags=["Portfolios & Signals"])
+router.include_router(market_screener_router, tags=["Market Screener"])
+router.include_router(risk_profile_router, tags=["Risk Profile"])
 
