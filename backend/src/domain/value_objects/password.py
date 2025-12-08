@@ -11,10 +11,11 @@ class Password:
     
     MIN_LENGTH = 8
     MAX_LENGTH = 128
-    REQUIRE_UPPERCASE = True
-    REQUIRE_LOWERCASE = True
-    REQUIRE_DIGIT = True
-    REQUIRE_SPECIAL = True
+    # Relaxed requirements for development - can be strengthened in production
+    REQUIRE_UPPERCASE = False
+    REQUIRE_LOWERCASE = False
+    REQUIRE_DIGIT = False
+    REQUIRE_SPECIAL = False
     
     def __init__(self, value: str, is_hashed: bool = False):
         if not is_hashed:

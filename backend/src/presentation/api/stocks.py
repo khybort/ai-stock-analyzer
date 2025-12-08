@@ -118,12 +118,14 @@ async def get_stock_price(
     db: AsyncSession = Depends(get_db),
 ):
     """Get current stock price"""
-    # Check cache first
+    # Check cache first (optional - continue if cache unavailable)
     cache_key = f"stock:{symbol}:price"
-    cached_price = await cache.get(cache_key)
-    
-    if cached_price:
-        return StockPriceResponse(**cached_price)
+    try:
+        cached_price = await cache.get(cache_key)
+        if cached_price:
+            return StockPriceResponse(**cached_price)
+    except Exception:
+        cached_price = None  # Cache unavailable, continue without it
     
     # Fetch from Yahoo Finance
     yahoo_client = YahooFinanceClient()
@@ -153,7 +155,7 @@ async def get_stock_price(
         stock_repo = StockRepository(db)
         await stock_repo.add_price(price_entity)
     
-    # Cache for 1 minute
+    # Cache for 1 minute (optional - continue if cache unavailable)
     response_data = {
         "stock_id": stock.id if stock else 0,
         "price": price_data["price"],
@@ -164,7 +166,10 @@ async def get_stock_price(
         "low_price": price_data.get("low"),
         "close_price": price_data.get("close"),
     }
-    await cache.set(cache_key, response_data, ttl=60)
+    try:
+        await cache.set(cache_key, response_data, ttl=60)
+    except Exception:
+        pass  # Cache unavailable, continue without it
     
     return StockPriceResponse(**response_data)
 
@@ -179,10 +184,12 @@ async def get_stock_history(
 ):
     """Get stock historical data"""
     cache_key = f"stock:{symbol}:history:{period}:{interval}"
-    cached_data = await cache.get(cache_key)
-    
-    if cached_data:
-        return cached_data
+    try:
+        cached_data = await cache.get(cache_key)
+        if cached_data:
+            return cached_data
+    except Exception:
+        cached_data = None  # Cache unavailable, continue without it
     
     yahoo_client = YahooFinanceClient()
     history = await yahoo_client.get_historical_data(symbol, period, interval)
@@ -193,8 +200,11 @@ async def get_stock_history(
             detail=f"Historical data not available for {symbol}",
         )
     
-    # Cache for 5 minutes
-    await cache.set(cache_key, history, ttl=300)
+    # Cache for 5 minutes (optional - continue if cache unavailable)
+    try:
+        await cache.set(cache_key, history, ttl=300)
+    except Exception:
+        pass  # Cache unavailable, continue without it
     
     return history
 

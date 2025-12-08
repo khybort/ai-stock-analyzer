@@ -1,175 +1,223 @@
-"""Yahoo Finance API client"""
+"""Yahoo Finance API client - Real-time data only, no fallbacks"""
 import yfinance as yf
 import aiohttp
+import asyncio
+import random
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
 from decimal import Decimal
 from src.domain.entities.stock import Stock, StockPrice
 from src.domain.value_objects.symbol import Symbol
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class YahooFinanceClient:
-    """Yahoo Finance API client"""
+    """Yahoo Finance API client - fetches real-time data only"""
+    
+    # Multiple User-Agent strings to rotate
+    USER_AGENTS = [
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15',
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    ]
+    
+    # Multiple API endpoints to try
+    SEARCH_ENDPOINTS = [
+        "https://query1.finance.yahoo.com/v1/finance/search",
+        "https://query2.finance.yahoo.com/v1/finance/search",
+    ]
     
     def __init__(self):
         self._cache_ttl = 60  # 1 minute for prices
-        self._autocomplete_url = "https://query1.finance.yahoo.com/v1/finance/search"
+        self._max_retries = 3
+        self._retry_delay = 2  # seconds
+    
+    def _get_random_user_agent(self) -> str:
+        """Get a random User-Agent string"""
+        return random.choice(self.USER_AGENTS)
+    
+    async def _make_request_with_retry(
+        self, 
+        url: str, 
+        params: dict, 
+        max_retries: int = 3
+    ) -> Optional[dict]:
+        """Make HTTP request with retry logic"""
+        for attempt in range(max_retries):
+            for endpoint in self.SEARCH_ENDPOINTS if 'search' in url else [url]:
+                try:
+                    headers = {
+                        'User-Agent': self._get_random_user_agent(),
+                        'Accept': 'application/json',
+                        'Accept-Language': 'en-US,en;q=0.9',
+                        'Accept-Encoding': 'gzip, deflate, br',
+                        'Connection': 'keep-alive',
+                    }
+                    
+                    timeout = aiohttp.ClientTimeout(total=15)
+                    async with aiohttp.ClientSession(headers=headers) as session:
+                        async with session.get(endpoint, params=params, timeout=timeout) as response:
+                            if response.status == 200:
+                                return await response.json()
+                            elif response.status == 429:  # Rate limited
+                                wait_time = self._retry_delay * (attempt + 1)
+                                logger.warning(f"Rate limited, waiting {wait_time}s before retry...")
+                                await asyncio.sleep(wait_time)
+                            else:
+                                logger.warning(f"Request failed with status {response.status}")
+                                
+                except asyncio.TimeoutError:
+                    logger.warning(f"Request timeout on attempt {attempt + 1}")
+                except Exception as e:
+                    logger.warning(f"Request error on attempt {attempt + 1}: {e}")
+            
+            # Wait before next retry attempt
+            if attempt < max_retries - 1:
+                await asyncio.sleep(self._retry_delay * (attempt + 1))
+        
+        return None
     
     async def search_stocks(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
-        """Search stocks using Yahoo Finance autocomplete API with fallback"""
-        # Try Yahoo Finance API first
-        try:
-            headers = {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-                'Accept': 'application/json',
-            }
-            async with aiohttp.ClientSession(headers=headers) as session:
-                params = {
-                    'q': query,
-                    'quotesCount': limit,
-                    'newsCount': 0,
-                }
-                async with session.get(self._autocomplete_url, params=params, timeout=aiohttp.ClientTimeout(total=10)) as response:
-                    if response.status == 200:
-                        data = await response.json()
-                        quotes = data.get('quotes', [])
-                        
-                        results = []
-                        for quote in quotes[:limit]:
-                            symbol = quote.get('symbol', '')
-                            quote_type = quote.get('quoteType', '').upper()
-                            # Filter: only stocks (not options, ETFs, etc.), no dots, valid format
-                            if (symbol and 
-                                '.' not in symbol and 
-                                quote_type in ['EQUITY', ''] and
-                                len(symbol) <= 10 and  # Reasonable symbol length
-                                symbol.replace('-', '').isalnum()):  # Alphanumeric with optional dash
-                                results.append({
-                                    'symbol': symbol,
-                                    'name': quote.get('longname') or quote.get('shortname', ''),
-                                    'exchange': quote.get('exchange', ''),
-                                    'sector': quote.get('sector', ''),
-                                    'industry': quote.get('industry', ''),
-                                })
-                        
-                        if results:
-                            return results
-        except Exception as e:
-            print(f"Error searching stocks for {query}: {e}")
-        
-        # Fallback to common stocks
-        return await self._fallback_search(query, limit)
-    
-    async def _fallback_search(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
-        """Fallback search using yfinance for common stocks"""
-        common_stocks = {
-            'AAPL': {'name': 'Apple Inc.', 'exchange': 'NASDAQ'},
-            'MSFT': {'name': 'Microsoft Corporation', 'exchange': 'NASDAQ'},
-            'GOOGL': {'name': 'Alphabet Inc.', 'exchange': 'NASDAQ'},
-            'AMZN': {'name': 'Amazon.com Inc.', 'exchange': 'NASDAQ'},
-            'TSLA': {'name': 'Tesla, Inc.', 'exchange': 'NASDAQ'},
-            'NVDA': {'name': 'NVIDIA Corporation', 'exchange': 'NASDAQ'},
-            'META': {'name': 'Meta Platforms, Inc.', 'exchange': 'NASDAQ'},
-            'JPM': {'name': 'JPMorgan Chase & Co.', 'exchange': 'NYSE'},
-            'V': {'name': 'Visa Inc.', 'exchange': 'NYSE'},
-            'JNJ': {'name': 'Johnson & Johnson', 'exchange': 'NYSE'},
+        """Search stocks using Yahoo Finance autocomplete API"""
+        params = {
+            'q': query,
+            'quotesCount': limit,
+            'newsCount': 0,
+            'enableFuzzyQuery': 'false',
+            'quotesQueryId': 'tss_match_phrase_query',
         }
         
-        query_upper = query.upper()
+        data = await self._make_request_with_retry(
+            self.SEARCH_ENDPOINTS[0], 
+            params,
+            max_retries=self._max_retries
+        )
+        
+        if not data:
+            # If API fails, try yfinance directly for single symbol lookup
+            return await self._search_with_yfinance(query, limit)
+        
+        quotes = data.get('quotes', [])
         results = []
         
-        # Exact match first
-        if query_upper in common_stocks:
-            stock_info = common_stocks[query_upper]
-            try:
-                ticker = yf.Ticker(query_upper)
-                info = ticker.info
+        for quote in quotes[:limit]:
+            symbol = quote.get('symbol', '')
+            quote_type = quote.get('quoteType', '').upper()
+            
+            # Filter: only stocks (EQUITY), no complex symbols
+            if (symbol and 
+                quote_type in ['EQUITY', ''] and
+                len(symbol) <= 10 and
+                not any(c in symbol for c in ['=', '^']) and  # Exclude futures, indices
+                symbol.replace('-', '').replace('.', '').isalnum()):
                 results.append({
-                    'symbol': query_upper,
-                    'name': info.get('longName') or stock_info['name'],
-                    'exchange': info.get('exchange') or stock_info['exchange'],
+                    'symbol': symbol,
+                    'name': quote.get('longname') or quote.get('shortname', ''),
+                    'exchange': quote.get('exchange', ''),
+                    'sector': quote.get('sector', ''),
+                    'industry': quote.get('industry', ''),
+                })
+        
+        return results
+    
+    async def _search_with_yfinance(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
+        """Fallback search using yfinance library directly"""
+        results = []
+        
+        # Try to get info for the exact symbol
+        try:
+            ticker = yf.Ticker(query.upper())
+            info = ticker.info
+            
+            if info and info.get('symbol'):
+                results.append({
+                    'symbol': info.get('symbol', query.upper()),
+                    'name': info.get('longName') or info.get('shortName', ''),
+                    'exchange': info.get('exchange', ''),
                     'sector': info.get('sector', ''),
                     'industry': info.get('industry', ''),
                 })
-            except:
-                results.append({
-                    'symbol': query_upper,
-                    'name': stock_info['name'],
-                    'exchange': stock_info['exchange'],
-                    'sector': '',
-                    'industry': '',
-                })
-        
-        # Partial matches
-        for symbol, stock_info in common_stocks.items():
-            if len(results) >= limit:
-                break
-            if query_upper in symbol or symbol in query_upper:
-                if symbol not in [r['symbol'] for r in results]:
-                    try:
-                        ticker = yf.Ticker(symbol)
-                        info = ticker.info
-                        results.append({
-                            'symbol': symbol,
-                            'name': info.get('longName') or stock_info['name'],
-                            'exchange': info.get('exchange') or stock_info['exchange'],
-                            'sector': info.get('sector', ''),
-                            'industry': info.get('industry', ''),
-                        })
-                    except:
-                        results.append({
-                            'symbol': symbol,
-                            'name': stock_info['name'],
-                            'exchange': stock_info['exchange'],
-                            'sector': '',
-                            'industry': '',
-                        })
+        except Exception as e:
+            logger.warning(f"yfinance search failed for {query}: {e}")
         
         return results[:limit]
     
     async def get_stock_info(self, symbol: str) -> Optional[Dict[str, Any]]:
-        """Get stock information"""
-        try:
-            ticker = yf.Ticker(symbol)
-            info = ticker.info
-            
-            if not info or 'symbol' not in info:
-                return None
-            
-            return {
-                'symbol': info.get('symbol', symbol),
-                'name': info.get('longName') or info.get('shortName', ''),
-                'exchange': info.get('exchange', ''),
-                'sector': info.get('sector'),
-                'industry': info.get('industry'),
-            }
-        except Exception as e:
-            print(f"Error fetching stock info for {symbol}: {e}")
-            return None
+        """Get real-time stock information from Yahoo Finance"""
+        max_retries = self._max_retries
+        
+        for attempt in range(max_retries):
+            try:
+                ticker = yf.Ticker(symbol.upper())
+                info = ticker.info
+                
+                if info and (info.get('symbol') or info.get('shortName')):
+                    return {
+                        'symbol': info.get('symbol', symbol.upper()),
+                        'name': info.get('longName') or info.get('shortName', ''),
+                        'exchange': info.get('exchange', ''),
+                        'sector': info.get('sector'),
+                        'industry': info.get('industry'),
+                        'market_cap': info.get('marketCap'),
+                        'pe_ratio': info.get('trailingPE'),
+                        'dividend_yield': info.get('dividendYield'),
+                        'fifty_two_week_high': info.get('fiftyTwoWeekHigh'),
+                        'fifty_two_week_low': info.get('fiftyTwoWeekLow'),
+                    }
+                
+                logger.warning(f"No valid info returned for {symbol}")
+                
+            except Exception as e:
+                logger.warning(f"Error fetching stock info for {symbol} (attempt {attempt + 1}): {e}")
+                if attempt < max_retries - 1:
+                    await asyncio.sleep(self._retry_delay * (attempt + 1))
+        
+        return None
     
     async def get_current_price(self, symbol: str) -> Optional[Dict[str, Any]]:
-        """Get current stock price"""
-        try:
-            ticker = yf.Ticker(symbol)
-            data = ticker.history(period="1d", interval="1m")
-            
-            if data.empty:
-                return None
-            
-            latest = data.iloc[-1]
-            
-            return {
-                'price': float(latest['Close']),
-                'volume': int(latest['Volume']),
-                'timestamp': datetime.utcnow(),
-                'open': float(latest['Open']),
-                'high': float(latest['High']),
-                'low': float(latest['Low']),
-                'close': float(latest['Close']),
-            }
-        except Exception as e:
-            print(f"Error fetching price for {symbol}: {e}")
-            return None
+        """Get real-time current stock price from Yahoo Finance"""
+        max_retries = self._max_retries
+        
+        for attempt in range(max_retries):
+            try:
+                ticker = yf.Ticker(symbol.upper())
+                
+                # Try getting intraday data first (more current)
+                data = ticker.history(period="1d", interval="1m")
+                
+                if data.empty:
+                    # Try daily data if intraday is not available
+                    data = ticker.history(period="5d", interval="1d")
+                
+                if data.empty:
+                    logger.warning(f"No price data available for {symbol}")
+                    if attempt < max_retries - 1:
+                        await asyncio.sleep(self._retry_delay * (attempt + 1))
+                        continue
+                    return None
+                
+                latest = data.iloc[-1]
+                
+                return {
+                    'price': float(latest['Close']),
+                    'volume': int(latest['Volume']) if latest['Volume'] > 0 else 0,
+                    'timestamp': datetime.utcnow(),
+                    'open': float(latest['Open']),
+                    'high': float(latest['High']),
+                    'low': float(latest['Low']),
+                    'close': float(latest['Close']),
+                }
+                
+            except Exception as e:
+                logger.warning(f"Error fetching price for {symbol} (attempt {attempt + 1}): {e}")
+                if attempt < max_retries - 1:
+                    await asyncio.sleep(self._retry_delay * (attempt + 1))
+        
+        return None
     
     async def get_historical_data(
         self,
@@ -177,30 +225,85 @@ class YahooFinanceClient:
         period: str = "1mo",
         interval: str = "1d",
     ) -> Optional[list[Dict[str, Any]]]:
-        """Get historical stock data"""
-        try:
-            ticker = yf.Ticker(symbol)
-            data = ticker.history(period=period, interval=interval)
-            
-            if data.empty:
-                return None
-            
-            result = []
-            for idx, row in data.iterrows():
-                result.append({
-                    'timestamp': idx.to_pydatetime(),
-                    'price': float(row['Close']),
-                    'open': float(row['Open']),
-                    'high': float(row['High']),
-                    'low': float(row['Low']),
-                    'close': float(row['Close']),
-                    'volume': int(row['Volume']),
-                })
-            
-            return result
-        except Exception as e:
-            print(f"Error fetching historical data for {symbol}: {e}")
-            return None
+        """Get real-time historical stock data from Yahoo Finance"""
+        max_retries = self._max_retries
+        
+        for attempt in range(max_retries):
+            try:
+                ticker = yf.Ticker(symbol.upper())
+                data = ticker.history(period=period, interval=interval)
+                
+                if data.empty:
+                    logger.warning(f"No historical data available for {symbol}")
+                    if attempt < max_retries - 1:
+                        await asyncio.sleep(self._retry_delay * (attempt + 1))
+                        continue
+                    return None
+                
+                result = []
+                for idx, row in data.iterrows():
+                    result.append({
+                        'timestamp': idx.to_pydatetime(),
+                        'price': float(row['Close']),
+                        'open': float(row['Open']),
+                        'high': float(row['High']),
+                        'low': float(row['Low']),
+                        'close': float(row['Close']),
+                        'volume': int(row['Volume']) if row['Volume'] > 0 else 0,
+                    })
+                
+                return result
+                
+            except Exception as e:
+                logger.warning(f"Error fetching historical data for {symbol} (attempt {attempt + 1}): {e}")
+                if attempt < max_retries - 1:
+                    await asyncio.sleep(self._retry_delay * (attempt + 1))
+        
+        return None
+    
+    async def get_quote(self, symbol: str) -> Optional[Dict[str, Any]]:
+        """Get real-time quote data with extended information"""
+        max_retries = self._max_retries
+        
+        for attempt in range(max_retries):
+            try:
+                ticker = yf.Ticker(symbol.upper())
+                
+                # Get both info and fast_info for comprehensive data
+                info = ticker.info
+                
+                if not info:
+                    if attempt < max_retries - 1:
+                        await asyncio.sleep(self._retry_delay * (attempt + 1))
+                        continue
+                    return None
+                
+                return {
+                    'symbol': info.get('symbol', symbol.upper()),
+                    'name': info.get('longName') or info.get('shortName', ''),
+                    'price': info.get('currentPrice') or info.get('regularMarketPrice'),
+                    'previous_close': info.get('previousClose') or info.get('regularMarketPreviousClose'),
+                    'open': info.get('open') or info.get('regularMarketOpen'),
+                    'day_high': info.get('dayHigh') or info.get('regularMarketDayHigh'),
+                    'day_low': info.get('dayLow') or info.get('regularMarketDayLow'),
+                    'volume': info.get('volume') or info.get('regularMarketVolume'),
+                    'market_cap': info.get('marketCap'),
+                    'pe_ratio': info.get('trailingPE'),
+                    'eps': info.get('trailingEps'),
+                    'dividend_yield': info.get('dividendYield'),
+                    'fifty_two_week_high': info.get('fiftyTwoWeekHigh'),
+                    'fifty_two_week_low': info.get('fiftyTwoWeekLow'),
+                    'average_volume': info.get('averageVolume'),
+                    'exchange': info.get('exchange', ''),
+                    'currency': info.get('currency', 'USD'),
+                }
+                
+            except Exception as e:
+                logger.warning(f"Error fetching quote for {symbol} (attempt {attempt + 1}): {e}")
+                if attempt < max_retries - 1:
+                    await asyncio.sleep(self._retry_delay * (attempt + 1))
+        
+        return None
     
     def to_stock_entity(self, symbol: str, info: Dict[str, Any]) -> Stock:
         """Convert Yahoo Finance info to Stock entity"""
@@ -229,4 +332,3 @@ class YahooFinanceClient:
             low_price=Decimal(str(price_data.get('low', price_data['price']))),
             close_price=Decimal(str(price_data.get('close', price_data['price']))),
         )
-

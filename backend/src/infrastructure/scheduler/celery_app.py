@@ -7,6 +7,7 @@ celery_app = Celery(
     "stock_analyzer",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
+    include=['src.infrastructure.scheduler.tasks'],  # Include tasks module
 )
 
 celery_app.conf.update(
@@ -29,7 +30,7 @@ celery_app.conf.update(
         # Periodic task to fetch stock prices for watched stocks
         'fetch-watched-stock-prices': {
             'task': 'fetch_watched_stock_prices',
-            'schedule': crontab(minute='*/1'),  # Every minute
+            'schedule': crontab(minute='*/5'),  # Every 5 minutes (reduced frequency to avoid rate limits)
         },
     },
 )

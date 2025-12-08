@@ -37,11 +37,14 @@ async def get_stock_detail(
     """Get complete stock detail with real-time data, analysis, and recommendation"""
     user_id = current_user["user_id"]
     
-    # Check cache first
+    # Check cache first (optional - continue if cache unavailable)
     cache_key = f"stock_detail:{symbol}:{user_id}"
-    cached = await cache.get(cache_key)
-    if cached:
-        return StockDetailResponse(**cached)
+    try:
+        cached = await cache.get(cache_key)
+        if cached:
+            return StockDetailResponse(**cached)
+    except Exception:
+        pass  # Cache unavailable, continue without it
     
     stock_repo = StockRepository(db)
     analysis_repo = AnalysisRepository(db)
@@ -64,17 +67,25 @@ async def get_stock_detail(
         stock = yahoo_client.to_stock_entity(symbol, info)
         stock = await stock_repo.create(stock)
     
-    # Get current price (real-time)
+    # Get current price (real-time) - optional, continue without if unavailable
     price_data = await yahoo_client.get_current_price(symbol)
-    if not price_data:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Price data not available for {symbol}",
-        )
+    current_price_response = None
     
-    # Save price to database
-    price_entity = yahoo_client.to_stock_price_entity(stock.id, price_data)
-    await stock_repo.add_price(price_entity)
+    if price_data:
+        # Save price to database
+        price_entity = yahoo_client.to_stock_price_entity(stock.id, price_data)
+        await stock_repo.add_price(price_entity)
+        
+        current_price_response = StockPriceResponse(
+            stock_id=stock.id,
+            price=Decimal(str(price_data["price"])),
+            volume=price_data["volume"],
+            timestamp=price_data["timestamp"],
+            open_price=Decimal(str(price_data.get("open", price_data["price"]))),
+            high_price=Decimal(str(price_data.get("high", price_data["price"]))),
+            low_price=Decimal(str(price_data.get("low", price_data["price"]))),
+            close_price=Decimal(str(price_data.get("close", price_data["price"]))),
+        )
     
     # Calculate 24h change
     from src.domain.value_objects.time_range import TimeRange
@@ -86,7 +97,7 @@ async def get_stock_detail(
     price_change_24h = None
     price_change_percent_24h = None
     
-    if historical_prices and len(historical_prices) > 1:
+    if price_data and historical_prices and len(historical_prices) > 1:
         first_price = historical_prices[0].price
         current_price = Decimal(str(price_data["price"]))
         price_change_24h = current_price - first_price
@@ -182,7 +193,7 @@ async def get_stock_detail(
     
     # Get market data (additional info)
     market_data = {
-        "volume": price_data.get("volume", 0),
+        "volume": price_data.get("volume", 0) if price_data else 0,
         "market_cap": None,  # Would need to fetch from Yahoo
         "pe_ratio": None,
     }
@@ -198,16 +209,7 @@ async def get_stock_detail(
             industry=stock.industry,
             created_at=stock.created_at,
         ),
-        current_price=StockPriceResponse(
-            stock_id=stock.id,
-            price=Decimal(str(price_data["price"])),
-            volume=price_data["volume"],
-            timestamp=price_data["timestamp"],
-            open_price=Decimal(str(price_data.get("open", price_data["price"]))),
-            high_price=Decimal(str(price_data.get("high", price_data["price"]))),
-            low_price=Decimal(str(price_data.get("low", price_data["price"]))),
-            close_price=Decimal(str(price_data.get("close", price_data["price"]))),
-        ),
+        current_price=current_price_response,  # May be None if price data unavailable
         price_change_24h=price_change_24h,
         price_change_percent_24h=price_change_percent_24h,
         latest_analysis=latest_analysis,
@@ -219,8 +221,11 @@ async def get_stock_detail(
         updated_at=datetime.utcnow(),
     )
     
-    # Cache for 1 minute
-    await cache.set(cache_key, response.dict(), ttl=60)
+    # Cache for 1 minute (optional - continue if cache unavailable)
+    try:
+        await cache.set(cache_key, response.dict(), ttl=60)
+    except Exception:
+        pass  # Cache unavailable, continue without it
     
     # Start tracking this symbol for real-time updates
     await real_time_stock_service.start_tracking([symbol])

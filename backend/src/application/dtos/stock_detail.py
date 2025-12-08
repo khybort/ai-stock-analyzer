@@ -11,7 +11,7 @@ from src.application.dtos.recommendation import RecommendationResponse
 class StockDetailResponse(BaseModel):
     """Complete stock detail with real-time data, analysis, and recommendation"""
     stock: StockResponse
-    current_price: StockPriceResponse
+    current_price: Optional[StockPriceResponse] = None  # May be None if price data unavailable
     price_change_24h: Optional[Decimal] = None
     price_change_percent_24h: Optional[Decimal] = None
     latest_analysis: Optional[AnalysisResponse] = None
