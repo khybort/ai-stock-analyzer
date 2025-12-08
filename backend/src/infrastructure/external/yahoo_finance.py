@@ -1,20 +1,17 @@
-"""Yahoo Finance API client - Real-time data only, no fallbacks"""
-import yfinance as yf
+"""Yahoo Finance API client - HTTP-based for reliability"""
 import aiohttp
 import asyncio
-import random
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
 from decimal import Decimal
 from src.domain.entities.stock import Stock, StockPrice
-from src.domain.value_objects.symbol import Symbol
 import logging
 
 logger = logging.getLogger(__name__)
 
 
 class YahooFinanceClient:
-    """Yahoo Finance API client - fetches real-time data only"""
+    """Yahoo Finance API client - HTTP-based for reliability in Docker"""
     
     # Multiple User-Agent strings to rotate
     USER_AGENTS = [
@@ -25,59 +22,45 @@ class YahooFinanceClient:
         'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
     ]
     
-    # Multiple API endpoints to try
-    SEARCH_ENDPOINTS = [
-        "https://query1.finance.yahoo.com/v1/finance/search",
-        "https://query2.finance.yahoo.com/v1/finance/search",
-    ]
+    # API Endpoints
+    SEARCH_URL = "https://query1.finance.yahoo.com/v1/finance/search"
+    CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart"
+    QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
     
     def __init__(self):
-        self._cache_ttl = 60  # 1 minute for prices
-        self._max_retries = 3
-        self._retry_delay = 2  # seconds
+        self._cache_ttl = 60
+        self._max_retries = 2
+        self._retry_delay = 2
     
-    def _get_random_user_agent(self) -> str:
-        """Get a random User-Agent string"""
-        return random.choice(self.USER_AGENTS)
+    def _get_headers(self) -> dict:
+        return {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'application/json,text/html,*/*',
+            'Accept-Language': 'en-US,en;q=0.9',
+        }
     
-    async def _make_request_with_retry(
-        self, 
-        url: str, 
-        params: dict, 
-        max_retries: int = 3
-    ) -> Optional[dict]:
-        """Make HTTP request with retry logic"""
-        for attempt in range(max_retries):
-            for endpoint in self.SEARCH_ENDPOINTS if 'search' in url else [url]:
-                try:
-                    headers = {
-                        'User-Agent': self._get_random_user_agent(),
-                        'Accept': 'application/json',
-                        'Accept-Language': 'en-US,en;q=0.9',
-                        'Accept-Encoding': 'gzip, deflate, br',
-                        'Connection': 'keep-alive',
-                    }
-                    
-                    timeout = aiohttp.ClientTimeout(total=15)
-                    async with aiohttp.ClientSession(headers=headers) as session:
-                        async with session.get(endpoint, params=params, timeout=timeout) as response:
-                            if response.status == 200:
-                                return await response.json()
-                            elif response.status == 429:  # Rate limited
-                                wait_time = self._retry_delay * (attempt + 1)
-                                logger.warning(f"Rate limited, waiting {wait_time}s before retry...")
-                                await asyncio.sleep(wait_time)
-                            else:
-                                logger.warning(f"Request failed with status {response.status}")
-                                
-                except asyncio.TimeoutError:
-                    logger.warning(f"Request timeout on attempt {attempt + 1}")
-                except Exception as e:
-                    logger.warning(f"Request error on attempt {attempt + 1}: {e}")
+    async def _http_get(self, url: str, params: dict = None) -> Optional[dict]:
+        """Make HTTP GET request with retry logic"""
+        for attempt in range(self._max_retries):
+            try:
+                timeout = aiohttp.ClientTimeout(total=15)
+                async with aiohttp.ClientSession(headers=self._get_headers()) as session:
+                    async with session.get(url, params=params, timeout=timeout) as response:
+                        if response.status == 200:
+                            return await response.json()
+                        elif response.status == 429:
+                            # Rate limited - just return None, don't retry aggressively
+                            logger.info(f"Rate limited on {url.split('/')[-1]}, skipping...")
+                            return None
+                        else:
+                            logger.warning(f"HTTP {response.status} for {url}")
+            except asyncio.TimeoutError:
+                logger.warning(f"Timeout on attempt {attempt + 1}")
+            except Exception as e:
+                logger.warning(f"Error on attempt {attempt + 1}: {e}")
             
-            # Wait before next retry attempt
-            if attempt < max_retries - 1:
-                await asyncio.sleep(self._retry_delay * (attempt + 1))
+            if attempt < self._max_retries - 1:
+                await asyncio.sleep(self._retry_delay)
         
         return None
     
@@ -88,18 +71,17 @@ class YahooFinanceClient:
             'quotesCount': limit,
             'newsCount': 0,
             'enableFuzzyQuery': 'false',
-            'quotesQueryId': 'tss_match_phrase_query',
         }
         
-        data = await self._make_request_with_retry(
-            self.SEARCH_ENDPOINTS[0], 
-            params,
-            max_retries=self._max_retries
-        )
+        data = await self._http_get(self.SEARCH_URL, params)
         
         if not data:
-            # If API fails, try yfinance directly for single symbol lookup
-            return await self._search_with_yfinance(query, limit)
+            # Fallback: try to get info for exact symbol via chart API
+            logger.info(f"Search API unavailable, trying chart API for {query}")
+            chart_info = await self._get_stock_info_from_chart(query.upper())
+            if chart_info:
+                return [chart_info]
+            return []
         
         quotes = data.get('quotes', [])
         results = []
@@ -108,188 +90,137 @@ class YahooFinanceClient:
             symbol = quote.get('symbol', '')
             quote_type = quote.get('quoteType', '').upper()
             
-            # Filter: only stocks (EQUITY), no complex symbols
+            # Filter: only stocks (EQUITY), exclude options/futures
             if (symbol and 
                 quote_type in ['EQUITY', ''] and
                 len(symbol) <= 10 and
-                not any(c in symbol for c in ['=', '^']) and  # Exclude futures, indices
+                not any(c in symbol for c in ['=', '^']) and
                 symbol.replace('-', '').replace('.', '').isalnum()):
                 results.append({
                     'symbol': symbol,
                     'name': quote.get('longname') or quote.get('shortname', ''),
-                    'exchange': quote.get('exchange', ''),
+                    'exchange': quote.get('exchDisp') or quote.get('exchange', ''),
                     'sector': quote.get('sector', ''),
                     'industry': quote.get('industry', ''),
                 })
         
+        logger.info(f"Search '{query}' returned {len(results)} results")
         return results
     
-    async def _search_with_yfinance(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
-        """Fallback search using yfinance library directly"""
-        results = []
+    async def _get_stock_info_from_chart(self, symbol: str) -> Optional[Dict[str, Any]]:
+        """Get basic stock info from chart API (fallback)"""
+        url = f"{self.CHART_URL}/{symbol}"
+        params = {'interval': '1d', 'range': '1d'}
         
-        # Try to get info for the exact symbol
-        try:
-            ticker = yf.Ticker(query.upper())
-            info = ticker.info
-            
-            if info and info.get('symbol'):
-                results.append({
-                    'symbol': info.get('symbol', query.upper()),
-                    'name': info.get('longName') or info.get('shortName', ''),
-                    'exchange': info.get('exchange', ''),
-                    'sector': info.get('sector', ''),
-                    'industry': info.get('industry', ''),
-                })
-        except Exception as e:
-            logger.warning(f"yfinance search failed for {query}: {e}")
-        
-        return results[:limit]
+        data = await self._http_get(url, params)
+        if data:
+            result = data.get('chart', {}).get('result', [])
+            if result:
+                meta = result[0].get('meta', {})
+                return {
+                    'symbol': meta.get('symbol', symbol),
+                    'name': meta.get('longName') or meta.get('shortName', symbol),
+                    'exchange': meta.get('exchangeName', ''),
+                    'sector': '',
+                    'industry': '',
+                }
+        return None
     
     async def get_stock_info(self, symbol: str) -> Optional[Dict[str, Any]]:
-        """Get real-time stock information from Yahoo Finance"""
-        max_retries = self._max_retries
+        """Get stock information via HTTP API (Chart API primary for reliability)"""
+        # Try chart API first (more reliable)
+        chart_info = await self._get_stock_info_from_chart(symbol)
+        if chart_info:
+            return chart_info
         
-        for attempt in range(max_retries):
-            try:
-                ticker = yf.Ticker(symbol.upper())
-                info = ticker.info
-                
-                if info and (info.get('symbol') or info.get('shortName')):
-                    return {
-                        'symbol': info.get('symbol', symbol.upper()),
-                        'name': info.get('longName') or info.get('shortName', ''),
-                        'exchange': info.get('exchange', ''),
-                        'sector': info.get('sector'),
-                        'industry': info.get('industry'),
-                        'market_cap': info.get('marketCap'),
-                        'pe_ratio': info.get('trailingPE'),
-                        'dividend_yield': info.get('dividendYield'),
-                        'fifty_two_week_high': info.get('fiftyTwoWeekHigh'),
-                        'fifty_two_week_low': info.get('fiftyTwoWeekLow'),
-                    }
-                
-                logger.warning(f"No valid info returned for {symbol}")
-                
-            except Exception as e:
-                logger.warning(f"Error fetching stock info for {symbol} (attempt {attempt + 1}): {e}")
-                if attempt < max_retries - 1:
-                    await asyncio.sleep(self._retry_delay * (attempt + 1))
+        # Fallback: quote endpoint
+        params = {'symbols': symbol.upper()}
+        data = await self._http_get(self.QUOTE_URL, params)
         
+        if data:
+            result = data.get('quoteResponse', {}).get('result', [])
+            if result:
+                quote = result[0]
+                return {
+                    'symbol': quote.get('symbol', symbol.upper()),
+                    'name': quote.get('longName') or quote.get('shortName', ''),
+                    'exchange': quote.get('exchange', ''),
+                    'sector': quote.get('sector'),
+                    'industry': quote.get('industry'),
+                    'market_cap': quote.get('marketCap'),
+                    'pe_ratio': quote.get('trailingPE'),
+                }
+        
+        logger.warning(f"Could not get info for {symbol}")
         return None
     
     async def get_current_price(self, symbol: str) -> Optional[Dict[str, Any]]:
-        """Get real-time current stock price from Yahoo Finance"""
-        # Try HTTP API first (more reliable in Docker)
-        price_data = await self._get_price_via_http(symbol)
+        """Get current stock price via HTTP API (Chart API primary for reliability)"""
+        # Method 1: Chart API (more reliable, less rate limiting)
+        price_data = await self._get_price_from_chart(symbol)
         if price_data:
             return price_data
         
-        # Fallback to yfinance library
-        max_retries = self._max_retries
+        # Method 2: Quote API (fallback)
+        params = {'symbols': symbol.upper()}
+        data = await self._http_get(self.QUOTE_URL, params)
         
-        for attempt in range(max_retries):
-            try:
-                ticker = yf.Ticker(symbol.upper())
-                
-                # Try getting intraday data first (more current)
-                data = ticker.history(period="1d", interval="1m")
-                
-                if data.empty:
-                    # Try daily data if intraday is not available
-                    data = ticker.history(period="5d", interval="1d")
-                
-                if data.empty:
-                    logger.warning(f"No price data available for {symbol} via yfinance")
-                    if attempt < max_retries - 1:
-                        await asyncio.sleep(self._retry_delay * (attempt + 1))
-                        continue
-                    return None
-                
-                latest = data.iloc[-1]
-                
-                return {
-                    'price': float(latest['Close']),
-                    'volume': int(latest['Volume']) if latest['Volume'] > 0 else 0,
-                    'timestamp': datetime.utcnow(),
-                    'open': float(latest['Open']),
-                    'high': float(latest['High']),
-                    'low': float(latest['Low']),
-                    'close': float(latest['Close']),
-                }
-                
-            except Exception as e:
-                logger.warning(f"Error fetching price for {symbol} via yfinance (attempt {attempt + 1}): {e}")
-                if attempt < max_retries - 1:
-                    await asyncio.sleep(self._retry_delay * (attempt + 1))
+        if data:
+            result = data.get('quoteResponse', {}).get('result', [])
+            if result:
+                quote = result[0]
+                price = quote.get('regularMarketPrice')
+                if price:
+                    return {
+                        'price': float(price),
+                        'volume': int(quote.get('regularMarketVolume', 0)),
+                        'timestamp': datetime.utcnow(),
+                        'open': float(quote.get('regularMarketOpen', price)),
+                        'high': float(quote.get('regularMarketDayHigh', price)),
+                        'low': float(quote.get('regularMarketDayLow', price)),
+                        'close': float(price),
+                        'previous_close': float(quote.get('regularMarketPreviousClose', price)),
+                        'change': float(quote.get('regularMarketChange', 0)),
+                        'change_percent': float(quote.get('regularMarketChangePercent', 0)),
+                    }
         
+        logger.warning(f"Could not get price for {symbol}")
         return None
     
-    async def _get_price_via_http(self, symbol: str) -> Optional[Dict[str, Any]]:
-        """Get price data via direct HTTP request to Yahoo Finance"""
-        quote_url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol.upper()}"
+    async def _get_price_from_chart(self, symbol: str) -> Optional[Dict[str, Any]]:
+        """Get price from chart API"""
+        url = f"{self.CHART_URL}/{symbol.upper()}"
+        params = {'interval': '1d', 'range': '5d'}
         
-        for attempt in range(self._max_retries):
-            try:
-                headers = {
-                    'User-Agent': self._get_random_user_agent(),
-                    'Accept': 'application/json',
-                    'Accept-Language': 'en-US,en;q=0.9',
-                }
+        data = await self._http_get(url, params)
+        
+        if data:
+            result = data.get('chart', {}).get('result', [])
+            if result:
+                meta = result[0].get('meta', {})
+                quote = result[0].get('indicators', {}).get('quote', [{}])[0]
                 
-                params = {
-                    'interval': '1d',
-                    'range': '5d',
-                }
+                close_prices = quote.get('close', [])
                 
-                timeout = aiohttp.ClientTimeout(total=15)
-                async with aiohttp.ClientSession(headers=headers) as session:
-                    async with session.get(quote_url, params=params, timeout=timeout) as response:
-                        if response.status == 200:
-                            data = await response.json()
-                            
-                            result = data.get('chart', {}).get('result', [])
-                            if result:
-                                meta = result[0].get('meta', {})
-                                quote = result[0].get('indicators', {}).get('quote', [{}])[0]
-                                
-                                # Get the latest available price
-                                close_prices = quote.get('close', [])
-                                open_prices = quote.get('open', [])
-                                high_prices = quote.get('high', [])
-                                low_prices = quote.get('low', [])
-                                volumes = quote.get('volume', [])
-                                
-                                # Find the last non-null values
-                                price = None
-                                for i in range(len(close_prices) - 1, -1, -1):
-                                    if close_prices[i] is not None:
-                                        price = close_prices[i]
-                                        idx = i
-                                        break
-                                
-                                if price is not None:
-                                    return {
-                                        'price': float(price),
-                                        'volume': int(volumes[idx]) if idx < len(volumes) and volumes[idx] else 0,
-                                        'timestamp': datetime.utcnow(),
-                                        'open': float(open_prices[idx]) if idx < len(open_prices) and open_prices[idx] else float(price),
-                                        'high': float(high_prices[idx]) if idx < len(high_prices) and high_prices[idx] else float(price),
-                                        'low': float(low_prices[idx]) if idx < len(low_prices) and low_prices[idx] else float(price),
-                                        'close': float(price),
-                                    }
+                # Find last valid price
+                for i in range(len(close_prices) - 1, -1, -1):
+                    if close_prices[i] is not None:
+                        open_prices = quote.get('open', [])
+                        high_prices = quote.get('high', [])
+                        low_prices = quote.get('low', [])
+                        volumes = quote.get('volume', [])
                         
-                        elif response.status == 429:
-                            wait_time = self._retry_delay * (attempt + 1)
-                            logger.warning(f"Rate limited on price fetch, waiting {wait_time}s...")
-                            await asyncio.sleep(wait_time)
-                            continue
-                            
-            except Exception as e:
-                logger.warning(f"HTTP price fetch error for {symbol} (attempt {attempt + 1}): {e}")
-                if attempt < self._max_retries - 1:
-                    await asyncio.sleep(self._retry_delay * (attempt + 1))
+                        return {
+                            'price': float(close_prices[i]),
+                            'volume': int(volumes[i]) if i < len(volumes) and volumes[i] else 0,
+                            'timestamp': datetime.utcnow(),
+                            'open': float(open_prices[i]) if i < len(open_prices) and open_prices[i] else float(close_prices[i]),
+                            'high': float(high_prices[i]) if i < len(high_prices) and high_prices[i] else float(close_prices[i]),
+                            'low': float(low_prices[i]) if i < len(low_prices) and low_prices[i] else float(close_prices[i]),
+                            'close': float(close_prices[i]),
+                        }
         
+        logger.warning(f"Could not get price for {symbol}")
         return None
     
     async def get_historical_data(
@@ -297,86 +228,101 @@ class YahooFinanceClient:
         symbol: str,
         period: str = "1mo",
         interval: str = "1d",
-    ) -> Optional[list[Dict[str, Any]]]:
-        """Get real-time historical stock data from Yahoo Finance"""
-        max_retries = self._max_retries
+    ) -> Optional[List[Dict[str, Any]]]:
+        """Get historical stock data via HTTP API"""
+        url = f"{self.CHART_URL}/{symbol.upper()}"
+        params = {'interval': interval, 'range': period}
         
-        for attempt in range(max_retries):
-            try:
-                ticker = yf.Ticker(symbol.upper())
-                data = ticker.history(period=period, interval=interval)
-                
-                if data.empty:
-                    logger.warning(f"No historical data available for {symbol}")
-                    if attempt < max_retries - 1:
-                        await asyncio.sleep(self._retry_delay * (attempt + 1))
-                        continue
-                    return None
-                
-                result = []
-                for idx, row in data.iterrows():
-                    result.append({
-                        'timestamp': idx.to_pydatetime(),
-                        'price': float(row['Close']),
-                        'open': float(row['Open']),
-                        'high': float(row['High']),
-                        'low': float(row['Low']),
-                        'close': float(row['Close']),
-                        'volume': int(row['Volume']) if row['Volume'] > 0 else 0,
-                    })
-                
-                return result
-                
-            except Exception as e:
-                logger.warning(f"Error fetching historical data for {symbol} (attempt {attempt + 1}): {e}")
-                if attempt < max_retries - 1:
-                    await asyncio.sleep(self._retry_delay * (attempt + 1))
+        data = await self._http_get(url, params)
+        
+        if not data:
+            logger.warning(f"No historical data for {symbol}")
+            return None
+        
+        result = data.get('chart', {}).get('result', [])
+        if not result:
+            return None
+        
+        timestamps = result[0].get('timestamp', [])
+        quote = result[0].get('indicators', {}).get('quote', [{}])[0]
+        
+        if not timestamps:
+            return None
+        
+        close_prices = quote.get('close', [])
+        open_prices = quote.get('open', [])
+        high_prices = quote.get('high', [])
+        low_prices = quote.get('low', [])
+        volumes = quote.get('volume', [])
+        
+        historical = []
+        for i, ts in enumerate(timestamps):
+            if i < len(close_prices) and close_prices[i] is not None:
+                historical.append({
+                    'timestamp': datetime.fromtimestamp(ts),
+                    'price': float(close_prices[i]),
+                    'open': float(open_prices[i]) if i < len(open_prices) and open_prices[i] else float(close_prices[i]),
+                    'high': float(high_prices[i]) if i < len(high_prices) and high_prices[i] else float(close_prices[i]),
+                    'low': float(low_prices[i]) if i < len(low_prices) and low_prices[i] else float(close_prices[i]),
+                    'close': float(close_prices[i]),
+                    'volume': int(volumes[i]) if i < len(volumes) and volumes[i] else 0,
+                })
+        
+        logger.info(f"Got {len(historical)} historical records for {symbol}")
+        return historical if historical else None
+    
+    async def get_quote(self, symbol: str) -> Optional[Dict[str, Any]]:
+        """Get comprehensive quote data"""
+        params = {'symbols': symbol.upper()}
+        data = await self._http_get(self.QUOTE_URL, params)
+        
+        if data:
+            result = data.get('quoteResponse', {}).get('result', [])
+            if result:
+                q = result[0]
+                return {
+                    'symbol': q.get('symbol', symbol.upper()),
+                    'name': q.get('longName') or q.get('shortName', ''),
+                    'price': q.get('regularMarketPrice'),
+                    'previous_close': q.get('regularMarketPreviousClose'),
+                    'open': q.get('regularMarketOpen'),
+                    'day_high': q.get('regularMarketDayHigh'),
+                    'day_low': q.get('regularMarketDayLow'),
+                    'volume': q.get('regularMarketVolume'),
+                    'market_cap': q.get('marketCap'),
+                    'pe_ratio': q.get('trailingPE'),
+                    'eps': q.get('trailingEps'),
+                    'dividend_yield': q.get('dividendYield'),
+                    'fifty_two_week_high': q.get('fiftyTwoWeekHigh'),
+                    'fifty_two_week_low': q.get('fiftyTwoWeekLow'),
+                    'average_volume': q.get('averageVolume'),
+                    'exchange': q.get('exchange', ''),
+                    'currency': q.get('currency', 'USD'),
+                    'change': q.get('regularMarketChange'),
+                    'change_percent': q.get('regularMarketChangePercent'),
+                }
         
         return None
     
-    async def get_quote(self, symbol: str) -> Optional[Dict[str, Any]]:
-        """Get real-time quote data with extended information"""
-        max_retries = self._max_retries
+    async def get_multiple_quotes(self, symbols: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Get quotes for multiple symbols in one request"""
+        params = {'symbols': ','.join(s.upper() for s in symbols)}
+        data = await self._http_get(self.QUOTE_URL, params)
         
-        for attempt in range(max_retries):
-            try:
-                ticker = yf.Ticker(symbol.upper())
-                
-                # Get both info and fast_info for comprehensive data
-                info = ticker.info
-                
-                if not info:
-                    if attempt < max_retries - 1:
-                        await asyncio.sleep(self._retry_delay * (attempt + 1))
-                        continue
-                    return None
-                
-                return {
-                    'symbol': info.get('symbol', symbol.upper()),
-                    'name': info.get('longName') or info.get('shortName', ''),
-                    'price': info.get('currentPrice') or info.get('regularMarketPrice'),
-                    'previous_close': info.get('previousClose') or info.get('regularMarketPreviousClose'),
-                    'open': info.get('open') or info.get('regularMarketOpen'),
-                    'day_high': info.get('dayHigh') or info.get('regularMarketDayHigh'),
-                    'day_low': info.get('dayLow') or info.get('regularMarketDayLow'),
-                    'volume': info.get('volume') or info.get('regularMarketVolume'),
-                    'market_cap': info.get('marketCap'),
-                    'pe_ratio': info.get('trailingPE'),
-                    'eps': info.get('trailingEps'),
-                    'dividend_yield': info.get('dividendYield'),
-                    'fifty_two_week_high': info.get('fiftyTwoWeekHigh'),
-                    'fifty_two_week_low': info.get('fiftyTwoWeekLow'),
-                    'average_volume': info.get('averageVolume'),
-                    'exchange': info.get('exchange', ''),
-                    'currency': info.get('currency', 'USD'),
-                }
-                
-            except Exception as e:
-                logger.warning(f"Error fetching quote for {symbol} (attempt {attempt + 1}): {e}")
-                if attempt < max_retries - 1:
-                    await asyncio.sleep(self._retry_delay * (attempt + 1))
+        result = {}
+        if data:
+            quotes = data.get('quoteResponse', {}).get('result', [])
+            for q in quotes:
+                symbol = q.get('symbol')
+                if symbol:
+                    result[symbol] = {
+                        'price': q.get('regularMarketPrice'),
+                        'change': q.get('regularMarketChange'),
+                        'change_percent': q.get('regularMarketChangePercent'),
+                        'volume': q.get('regularMarketVolume'),
+                    }
         
-        return None
+        return result
     
     def to_stock_entity(self, symbol: str, info: Dict[str, Any]) -> Stock:
         """Convert Yahoo Finance info to Stock entity"""
