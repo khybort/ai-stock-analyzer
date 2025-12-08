@@ -367,13 +367,13 @@ export default function StockDetailPage() {
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
               <h1 className="text-3xl font-bold text-gray-900">
-                {stockDetail.stock.symbol}
+                {stockDetail.symbol}
                 <span className="text-lg font-normal text-gray-500 ml-3">
-                  {stockDetail.stock.name}
+                  {stockDetail.name}
                 </span>
               </h1>
               <p className="mt-1 text-sm text-gray-500">
-                {stockDetail.stock.exchange} • {stockDetail.stock.sector || 'N/A'} • {stockDetail.stock.industry || 'N/A'}
+                {stockDetail.exchange} • {stockDetail.sector || 'N/A'} • {stockDetail.industry || 'N/A'}
               </p>
             </div>
             <div className="flex items-center space-x-2">
