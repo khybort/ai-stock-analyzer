@@ -1,12 +1,20 @@
 """Kafka producer"""
 from typing import Dict, Any, Optional
 import json
+from datetime import datetime
 from kafka import KafkaProducer
 from kafka.errors import KafkaError
 from src.config import settings
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def json_serializer(obj):
+    """JSON serializer that handles datetime objects"""
+    if isinstance(obj, datetime):
+        return obj.isoformat()
+    raise TypeError(f"Object of type {type(obj)} is not JSON serializable")
 
 
 class KafkaProducerService:
@@ -20,7 +28,7 @@ class KafkaProducerService:
         if not self._producer:
             self._producer = KafkaProducer(
                 bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS.split(','),
-                value_serializer=lambda v: json.dumps(v).encode('utf-8'),
+                value_serializer=lambda v: json.dumps(v, default=json_serializer).encode('utf-8'),
                 key_serializer=lambda k: k.encode('utf-8') if k else None,
                 acks='all',
                 retries=3,

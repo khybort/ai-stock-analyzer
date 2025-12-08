@@ -495,14 +495,19 @@ def check_and_execute_schedules():
                 for schedule in active_schedules:
                     should_execute = False
                     
+                    # Convert last_run to offset-naive for comparison
+                    last_run = schedule.last_run
+                    if last_run and last_run.tzinfo is not None:
+                        last_run = last_run.replace(tzinfo=None)
+                    
                     if schedule.frequency == ScheduleFrequency.HOURLY:
-                        if not schedule.last_run or (now - schedule.last_run) >= timedelta(hours=1):
+                        if not last_run or (now - last_run) >= timedelta(hours=1):
                             should_execute = True
                     elif schedule.frequency == ScheduleFrequency.DAILY:
-                        if not schedule.last_run or (now - schedule.last_run) >= timedelta(days=1):
+                        if not last_run or (now - last_run) >= timedelta(days=1):
                             should_execute = True
                     elif schedule.frequency == ScheduleFrequency.WEEKLY:
-                        if not schedule.last_run or (now - schedule.last_run) >= timedelta(weeks=1):
+                        if not last_run or (now - last_run) >= timedelta(weeks=1):
                             should_execute = True
                     
                     if should_execute:
