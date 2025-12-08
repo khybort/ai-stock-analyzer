@@ -83,8 +83,8 @@ export class ErrorBoundary extends Component<Props, State> {
             <p className="text-sm text-gray-500 text-center mb-6">
               We're sorry, but something unexpected happened. Please try again.
             </p>
-            {process.env.NODE_ENV === 'development' && this.state.error && (
-              <details className="mb-4">
+            {this.state.error && (
+              <details className="mb-4" open>
                 <summary className="cursor-pointer text-sm text-gray-700 mb-2">Error Details</summary>
                 <pre className="text-xs bg-gray-100 p-3 rounded overflow-auto max-h-40">
                   {this.state.error.toString()}

@@ -255,7 +255,7 @@ export default function DashboardPage() {
                         <span className={`px-3 py-1 rounded-full text-sm font-semibold ${getSignalColor(rec.recommendationType)}`}>
                           {rec.recommendationType.replace('_', ' ').toUpperCase()}
                         </span>
-                        <span className="text-white font-bold">{rec.score.toFixed(1)}/10</span>
+                        <span className="text-white font-bold">{parseFloat(String(rec.score)).toFixed(1)}/10</span>
                       </div>
                       <p className="text-slate-300 text-sm line-clamp-2">{rec.reasoning}</p>
                       <p className="text-slate-500 text-xs mt-2">
