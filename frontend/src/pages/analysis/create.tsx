@@ -36,7 +36,7 @@ export default function CreateAnalysisPage() {
   const { data: apiKeys } = useQuery<UserAPIKey[]>({
     queryKey: ['api-keys'],
     queryFn: async () => {
-      const response = await apiClient.instance.get('/api/v1/api-keys');
+      const response = await apiClient.instance.get('/api-keys');
       return response.data;
     },
   });
@@ -45,7 +45,7 @@ export default function CreateAnalysisPage() {
   useEffect(() => {
     if (stock && typeof stock === 'string') {
       apiClient.instance
-        .get(`/api/v1/stocks/${stock}`)
+        .get(`/stocks/${stock}`)
         .then((response) => {
           setStockId(response.data.id);
         })

@@ -30,13 +30,13 @@ export default function SettingsPage() {
   const { data: apiKeys, isLoading } = useQuery<UserAPIKey[]>({
     queryKey: ['api-keys'],
     queryFn: async () => {
-      const response = await apiClient.instance.get('/api/v1/api-keys');
+      const response = await apiClient.instance.get('/api-keys');
       return response.data;
     },
   });
 
   const createKeyMutation = useMutation({
-    mutationFn: (data: any) => apiClient.instance.post('/api/v1/api-keys', data),
+    mutationFn: (data: any) => apiClient.instance.post('/api-keys', data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['api-keys'] });
       notificationService.success('API key added successfully!');
@@ -50,7 +50,7 @@ export default function SettingsPage() {
 
   const updateKeyMutation = useMutation({
     mutationFn: ({ id, data }: { id: number; data: any }) =>
-      apiClient.instance.put(`/api/v1/api-keys/${id}`, data),
+      apiClient.instance.put(`/api-keys/${id}`, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['api-keys'] });
       notificationService.success('API key updated successfully!');
@@ -63,7 +63,7 @@ export default function SettingsPage() {
   });
 
   const deleteKeyMutation = useMutation({
-    mutationFn: (id: number) => apiClient.instance.delete(`/api/v1/api-keys/${id}`),
+    mutationFn: (id: number) => apiClient.instance.delete(`/api-keys/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['api-keys'] });
       notificationService.success('API key deleted successfully!');

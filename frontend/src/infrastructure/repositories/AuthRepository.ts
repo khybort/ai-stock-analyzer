@@ -14,7 +14,7 @@ export class AuthRepository implements IAuthRepository {
     formData.append('username', credentials.email);
     formData.append('password', credentials.password);
 
-    const response = await this.apiClient.instance.post('/api/v1/auth/login', formData, {
+    const response = await this.apiClient.instance.post('/auth/login', formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
@@ -31,7 +31,7 @@ export class AuthRepository implements IAuthRepository {
   }
 
   async register(credentials: UserCredentials): Promise<{ user: User; tokens: AuthTokens }> {
-    const response = await this.apiClient.instance.post('/api/v1/auth/register', {
+    const response = await this.apiClient.instance.post('/auth/register', {
       email: credentials.email,
       password: credentials.password,
       confirm_password: credentials.password, // Use same password for confirmation
@@ -48,7 +48,7 @@ export class AuthRepository implements IAuthRepository {
   }
 
   async refreshToken(refreshToken: string): Promise<AuthTokens> {
-    const response = await this.apiClient.instance.post('/api/v1/auth/refresh', {
+    const response = await this.apiClient.instance.post('/auth/refresh', {
       refresh_token: refreshToken,
     });
 
@@ -60,11 +60,11 @@ export class AuthRepository implements IAuthRepository {
   }
 
   async logout(): Promise<void> {
-    await this.apiClient.instance.post('/api/v1/auth/logout');
+    await this.apiClient.instance.post('/auth/logout');
   }
 
   async getCurrentUser(): Promise<User> {
-    const response = await this.apiClient.instance.get('/api/v1/auth/me');
+    const response = await this.apiClient.instance.get('/auth/me');
     return response.data;
   }
 }

@@ -10,14 +10,14 @@ export class StockRepository implements IStockRepository {
   constructor(private apiClient: ApiClient) {}
 
   async search(query: string, limit: number = 10): Promise<Stock[]> {
-    const response = await this.apiClient.instance.get('/api/v1/stocks/search', {
+    const response = await this.apiClient.instance.get('/stocks/search', {
       params: { q: query, limit },
     });
     return response.data.stocks || [];
   }
 
   async getBySymbol(symbol: string): Promise<Stock> {
-    const response = await this.apiClient.instance.get(`/api/v1/stocks/${symbol}`);
+    const response = await this.apiClient.instance.get(`/stocks/${symbol}`);
     return response.data;
   }
 
@@ -37,19 +37,19 @@ export class StockRepository implements IStockRepository {
     if (options?.includeHistory !== undefined) params.include_history = options.includeHistory;
     if (options?.historyPeriod !== undefined) params.history_period = options.historyPeriod;
     
-    const response = await this.apiClient.instance.get(`/api/v1/stocks/${symbol}/detail`, {
+    const response = await this.apiClient.instance.get(`/stocks/${symbol}/detail`, {
       params,
     });
     return response.data;
   }
 
   async getPrice(symbol: string): Promise<StockPrice> {
-    const response = await this.apiClient.instance.get(`/api/v1/stocks/${symbol}/price`);
+    const response = await this.apiClient.instance.get(`/stocks/${symbol}/price`);
     return response.data;
   }
 
   async getHistory(symbol: string, from: string, to: string): Promise<StockPrice[]> {
-    const response = await this.apiClient.instance.get(`/api/v1/stocks/${symbol}/history`, {
+    const response = await this.apiClient.instance.get(`/stocks/${symbol}/history`, {
       params: { from, to },
     });
     return response.data;

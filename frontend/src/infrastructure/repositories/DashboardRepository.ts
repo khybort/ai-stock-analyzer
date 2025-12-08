@@ -43,12 +43,12 @@ export class DashboardRepository {
   constructor(private apiClient: ApiClient) {}
 
   async getSummary(): Promise<DashboardSummary> {
-    const response = await this.apiClient.instance.get('/api/v1/dashboard/summary');
+    const response = await this.apiClient.instance.get('/dashboard/summary');
     return response.data;
   }
 
   async getStats(): Promise<DashboardStats> {
-    const response = await this.apiClient.instance.get('/api/v1/dashboard/stats');
+    const response = await this.apiClient.instance.get('/dashboard/stats');
     return response.data;
   }
 }
