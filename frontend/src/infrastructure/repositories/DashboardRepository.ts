@@ -4,39 +4,80 @@
  */
 import { ApiClient } from '../clients/ApiClient';
 
+// CamelCase interfaces for frontend use
 export interface DashboardSummary {
-  total_watched_stocks: number;
-  total_analyses: number;
-  pending_analyses: number;
-  active_schedules: number;
-  latest_recommendations: Array<{
+  totalWatchedStocks: number;
+  totalAnalyses: number;
+  pendingAnalyses: number;
+  activeSchedules: number;
+  latestRecommendations: Array<{
     id: number;
-    stock_id: number;
-    recommendation_type: string;
+    stockId: number;
+    recommendationType: string;
     score: number;
     reasoning: string;
     confidence: number;
-    created_at: string;
+    createdAt: string;
   }>;
 }
 
 export interface DashboardStats {
-  total_stocks: number;
-  total_analyses: number;
-  analyses_today: number;
-  average_confidence: number | null;
-  top_performing_stocks: Array<{
-    stock_id: number;
+  totalStocks: number;
+  totalAnalyses: number;
+  analysesToday: number;
+  averageConfidence: number | null;
+  topPerformingStocks: Array<{
+    stockId: number;
     score: number;
     recommendation: string;
   }>;
-  recent_activity: Array<{
+  recentActivity: Array<{
     type: string;
     id: number;
-    stock_id: number;
+    stockId: number;
     status: string;
-    created_at: string;
+    createdAt: string;
   }>;
+}
+
+// Transform snake_case API response to camelCase
+function transformSummary(data: any): DashboardSummary {
+  return {
+    totalWatchedStocks: data.total_watched_stocks,
+    totalAnalyses: data.total_analyses,
+    pendingAnalyses: data.pending_analyses,
+    activeSchedules: data.active_schedules,
+    latestRecommendations: (data.latest_recommendations || []).map((r: any) => ({
+      id: r.id,
+      stockId: r.stock_id,
+      recommendationType: r.recommendation_type,
+      score: r.score,
+      reasoning: r.reasoning,
+      confidence: r.confidence,
+      createdAt: r.created_at,
+    })),
+  };
+}
+
+function transformStats(data: any): DashboardStats {
+  return {
+    totalStocks: data.total_stocks,
+    totalAnalyses: data.total_analyses,
+    analysesToday: data.analyses_today,
+    averageConfidence: data.average_confidence,
+    topPerformingStocks: (data.top_performing_stocks || []).map((s: any) => ({
+      stockId: s.stock_id,
+      score: s.score,
+      recommendation: s.recommendation,
+    })),
+    recentActivity: (data.recent_activity || []).map((a: any) => ({
+      type: a.type,
+      id: a.id,
+      stockId: a.stock_id,
+      status: a.status,
+      createdAt: a.created_at,
+    })),
+  };
 }
 
 export class DashboardRepository {
@@ -44,12 +85,12 @@ export class DashboardRepository {
 
   async getSummary(): Promise<DashboardSummary> {
     const response = await this.apiClient.instance.get('/dashboard/summary');
-    return response.data;
+    return transformSummary(response.data);
   }
 
   async getStats(): Promise<DashboardStats> {
     const response = await this.apiClient.instance.get('/dashboard/stats');
-    return response.data;
+    return transformStats(response.data);
   }
 }
 

@@ -84,14 +84,14 @@ const RecommendationCard = memo(({ rec }: { rec: any }) => (
         <div className="flex items-center space-x-3">
           <span
             className={`px-3 py-1 rounded-full text-sm font-semibold ${
-              rec.recommendation_type === 'buy' || rec.recommendation_type === 'strong_buy'
+              rec.recommendationType === 'buy' || rec.recommendationType === 'strong_buy'
                 ? 'bg-emerald-100 text-emerald-800'
-                : rec.recommendation_type === 'sell' || rec.recommendation_type === 'strong_sell'
+                : rec.recommendationType === 'sell' || rec.recommendationType === 'strong_sell'
                 ? 'bg-red-100 text-red-800'
                 : 'bg-amber-100 text-amber-800'
             }`}
           >
-            {rec.recommendation_type.replace('_', ' ').toUpperCase()}
+            {rec.recommendationType.replace('_', ' ').toUpperCase()}
           </span>
           <span className="text-lg font-bold text-gray-900">
             Score: {typeof rec.score === 'number' ? rec.score.toFixed(1) : rec.score}
@@ -99,7 +99,7 @@ const RecommendationCard = memo(({ rec }: { rec: any }) => (
         </div>
         <p className="text-sm text-gray-600 mt-2 line-clamp-2">{rec.reasoning}</p>
         <p className="text-xs text-gray-400 mt-1">
-          Confidence: {(rec.confidence * 100).toFixed(1)}% • {new Date(rec.created_at).toLocaleDateString()}
+          Confidence: {(rec.confidence * 100).toFixed(1)}% • {new Date(rec.createdAt).toLocaleDateString()}
         </p>
       </div>
     </div>
@@ -198,28 +198,28 @@ export default function DashboardPage() {
           <StatsCard
             icon="📈"
             label="Stocks Tracked"
-            value={dashboardSummary?.total_watched_stocks || 0}
+            value={dashboardSummary?.totalWatchedStocks || 0}
             color="bg-indigo-500"
             isLoading={summaryLoading}
           />
           <StatsCard
             icon="🔍"
             label="Total Analyses"
-            value={dashboardSummary?.total_analyses || 0}
+            value={dashboardSummary?.totalAnalyses || 0}
             color="bg-emerald-500"
             isLoading={summaryLoading}
           />
           <StatsCard
             icon="⏳"
             label="Pending"
-            value={dashboardSummary?.pending_analyses || 0}
+            value={dashboardSummary?.pendingAnalyses || 0}
             color="bg-amber-500"
             isLoading={summaryLoading}
           />
           <StatsCard
             icon="📅"
             label="Active Schedules"
-            value={dashboardSummary?.active_schedules || 0}
+            value={dashboardSummary?.activeSchedules || 0}
             color="bg-violet-500"
             isLoading={summaryLoading}
           />
@@ -237,9 +237,9 @@ export default function DashboardPage() {
             </div>
             {summaryLoading ? (
               <RecommendationsSkeleton />
-            ) : dashboardSummary?.latest_recommendations && dashboardSummary.latest_recommendations.length > 0 ? (
+            ) : dashboardSummary?.latestRecommendations && dashboardSummary.latestRecommendations.length > 0 ? (
               <div className="space-y-4">
-                {dashboardSummary.latest_recommendations.slice(0, 3).map((rec) => (
+                {dashboardSummary.latestRecommendations.slice(0, 3).map((rec) => (
                   <RecommendationCard key={rec.id} rec={rec} />
                 ))}
               </div>
@@ -266,9 +266,9 @@ export default function DashboardPage() {
             </div>
             {statsLoading ? (
               <ActivitySkeleton />
-            ) : dashboardStats?.recent_activity && dashboardStats.recent_activity.length > 0 ? (
+            ) : dashboardStats?.recentActivity && dashboardStats.recentActivity.length > 0 ? (
               <div className="space-y-3">
-                {dashboardStats.recent_activity.slice(0, 5).map((activity) => (
+                {dashboardStats.recentActivity.slice(0, 5).map((activity) => (
                   <div key={activity.id} className="flex items-center justify-between py-2 border-b border-gray-100 last:border-b-0">
                     <div className="flex items-center space-x-2">
                       <span className={`w-2 h-2 rounded-full ${
@@ -288,7 +288,7 @@ export default function DashboardPage() {
                       </span>
                     </div>
                     <span className="text-xs text-gray-400">
-                      {new Date(activity.created_at).toLocaleDateString()}
+                      {new Date(activity.createdAt).toLocaleDateString()}
                     </span>
                   </div>
                 ))}
