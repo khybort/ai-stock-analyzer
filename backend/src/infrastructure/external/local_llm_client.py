@@ -18,7 +18,14 @@ class LocalLLMClient:
     def __init__(self, base_url: str = None, model_name: str = "llama2"):
         self.base_url = base_url or self.DEFAULT_OLLAMA_URL
         self.model_name = model_name
-        self._client = httpx.AsyncClient(timeout=120.0)  # Longer timeout for local models
+        # Longer timeout for local models - first run may take time to load model into memory
+        timeout = httpx.Timeout(
+            timeout=300.0,  # 5 minutes total
+            connect=30.0,   # 30 seconds to connect
+            read=300.0,     # 5 minutes to read response
+            write=30.0,     # 30 seconds to write request
+        )
+        self._client = httpx.AsyncClient(timeout=timeout)
     
     async def analyze_stock(
         self,
@@ -52,6 +59,7 @@ class LocalLLMClient:
         full_prompt = f"{system_prompt}\n\n{user_prompt}"
         
         try:
+            logger.info(f"Sending request to Ollama: {self.base_url}/api/generate with model {self.model_name}")
             response = await self._client.post(
                 f"{self.base_url}/api/generate",
                 json={
@@ -69,6 +77,7 @@ class LocalLLMClient:
             
             result = response.json()
             content = result.get("response", "")
+            logger.info(f"Ollama response received, length: {len(content)}")
             
             # Try to parse as JSON, fallback to text
             try:
@@ -79,14 +88,19 @@ class LocalLLMClient:
                     "format": "text",
                     "model": self.model_name,
                 }
-        except httpx.ConnectError:
+        except httpx.ConnectError as e:
+            logger.error(f"Cannot connect to Ollama: {e}")
             raise Exception(
                 "Cannot connect to Ollama service. Please ensure Ollama is running:\n"
                 "  docker-compose up -d ollama\n"
                 "Or configure an API key (OpenAI, Anthropic, Gemini) in Settings."
             )
+        except httpx.HTTPStatusError as e:
+            logger.error(f"Ollama HTTP error: {e.response.status_code} - {e.response.text}")
+            raise Exception(f"Ollama API returned error: {e.response.status_code} - {e.response.text[:200]}")
         except Exception as e:
-            raise Exception(f"Local LLM API error: {str(e)}")
+            logger.error(f"Unexpected error in Ollama client: {type(e).__name__}: {e}")
+            raise Exception(f"Local LLM API error: {type(e).__name__}: {str(e)}")
     
     async def check_model_available(self) -> bool:
         """Check if model is available"""

@@ -64,26 +64,38 @@ class StockAnalysisService:
         analysis_result: Dict[str, Any],
         analysis_type: AnalysisType,
     ) -> bool:
-        """Validate analysis result structure"""
+        """Validate analysis result structure
+        
+        Relaxed validation to accept any dict with content.
+        LLM outputs can vary in structure.
+        """
         if not isinstance(analysis_result, dict):
             return False
         
-        # Type-specific validations
-        if analysis_type == AnalysisType.TECHNICAL:
-            return "indicators" in analysis_result or "trend" in analysis_result
+        # Accept any non-empty dict as valid analysis result
+        # LLM outputs vary and may not always match expected schema
+        if len(analysis_result) == 0:
+            return False
         
-        if analysis_type == AnalysisType.FUNDAMENTAL:
-            return "financial_metrics" in analysis_result or "valuation" in analysis_result
+        # Accept if it has any meaningful content
+        # Check for common keys or "analysis"/"format" from local LLM
+        common_keys = [
+            "analysis", "format", "model",  # Local LLM fallback
+            "indicators", "trend", "technical",  # Technical
+            "financial_metrics", "valuation", "fundamental",  # Fundamental
+            "sentiment", "news_analysis",  # Sentiment
+            "recommendation", "summary", "conclusion",  # General
+        ]
         
-        if analysis_type == AnalysisType.SENTIMENT:
-            return "sentiment" in analysis_result or "news_analysis" in analysis_result
+        # If any common key exists, valid
+        for key in common_keys:
+            if key in analysis_result:
+                return True
         
-        if analysis_type == AnalysisType.COMPREHENSIVE:
-            return (
-                "technical" in analysis_result
-                or "fundamental" in analysis_result
-                or "sentiment" in analysis_result
-            )
+        # Accept any dict with string content
+        for key, value in analysis_result.items():
+            if value is not None and str(value).strip():
+                return True
         
-        return True
+        return False
 
