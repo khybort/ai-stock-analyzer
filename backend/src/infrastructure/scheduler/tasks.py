@@ -539,24 +539,27 @@ def process_analysis(analysis_id: int, stock_id: int, user_id: int, analysis_typ
 # Uses ONLY dynamic data: user watched stocks, positions, and real Yahoo data
 # ============================================================================
 
-async def get_dynamic_stock_list(session) -> list:
+async def get_dynamic_stock_list(session, user_id: int = None) -> list:
     """
     Get stocks dynamically from:
     1. User watched stocks
     2. User positions
     3. Recently analyzed stocks
+    4. User's risk profile preferences
     NO hardcoded lists!
     """
     from src.infrastructure.database.models.position import PositionModel
     from src.infrastructure.database.models.stock import StockModel
+    from src.infrastructure.database.models.risk_profile import RiskProfileModel
     from sqlalchemy import select, distinct, desc
     
     symbols = set()
     
     # 1. Get all stocks from user positions
-    result = await session.execute(
-        select(distinct(PositionModel.stock_symbol))
-    )
+    query = select(distinct(PositionModel.stock_symbol))
+    if user_id:
+        query = query.where(PositionModel.user_id == user_id)
+    result = await session.execute(query)
     for row in result.fetchall():
         if row[0]:
             symbols.add(row[0])
@@ -571,7 +574,50 @@ async def get_dynamic_stock_list(session) -> list:
         if row[0]:
             symbols.add(row[0])
     
+    # 3. If user has risk profile, get stocks matching their preferences
+    if user_id:
+        profile_result = await session.execute(
+            select(RiskProfileModel).where(RiskProfileModel.user_id == user_id)
+        )
+        profile = profile_result.scalar_one_or_none()
+        
+        if profile and profile.preferred_sectors:
+            # Get stocks from preferred sectors
+            preferred = profile.preferred_sectors.split(',')
+            sector_result = await session.execute(
+                select(StockModel.symbol)
+                .where(StockModel.sector.in_(preferred))
+                .limit(20)
+            )
+            for row in sector_result.fetchall():
+                if row[0]:
+                    symbols.add(row[0])
+    
     return list(symbols)
+
+
+async def get_user_risk_level(session, user_id: int) -> str:
+    """Get user's risk level from their profile"""
+    from src.infrastructure.database.models.risk_profile import RiskProfileModel
+    from sqlalchemy import select
+    
+    result = await session.execute(
+        select(RiskProfileModel).where(RiskProfileModel.user_id == user_id)
+    )
+    profile = result.scalar_one_or_none()
+    
+    if profile:
+        return profile.risk_tolerance
+    return "moderate"  # Default
+
+
+async def get_all_user_profiles(session) -> list:
+    """Get all users with risk profiles for personalized scanning"""
+    from src.infrastructure.database.models.risk_profile import RiskProfileModel
+    from sqlalchemy import select
+    
+    result = await session.execute(select(RiskProfileModel))
+    return result.scalars().all()
 
 
 async def get_trending_from_yahoo() -> list:
@@ -788,7 +834,8 @@ def scan_top_movers():
 def portfolio_watchdog():
     """
     Portfolio Watchdog - Runs every 30 min
-    Monitors user positions and triggers alerts on significant changes
+    Monitors user positions based on their RISK PROFILE
+    Conservative users get alerts at -3%, Aggressive at -10%
     """
     logger.info("🐕 Portfolio Watchdog starting...")
     
@@ -800,7 +847,20 @@ def portfolio_watchdog():
         yahoo = YahooFinanceClient()
         alerts = []
         
+        # Risk-based alert thresholds
+        ALERT_THRESHOLDS = {
+            "very_conservative": {"loss": -2, "gain": 5},
+            "conservative": {"loss": -3, "gain": 8},
+            "moderate": {"loss": -5, "gain": 10},
+            "aggressive": {"loss": -8, "gain": 15},
+            "very_aggressive": {"loss": -10, "gain": 20},
+        }
+        
         async with AsyncSessionLocal() as session:
+            # Get all user profiles for personalized alerts
+            profiles = await get_all_user_profiles(session)
+            profile_map = {p.user_id: p.risk_tolerance for p in profiles}
+            
             # Get all unique symbols from positions
             result = await session.execute(
                 select(distinct(PositionModel.stock_symbol))

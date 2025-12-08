@@ -47,6 +47,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
     { href: '/wallet', label: '💰 Wallet', icon: '💰' },
     { href: '/famous-portfolios', label: '👑 Portfolios', icon: '👑' },
     { href: '/analysis', label: '🤖 Analysis', icon: '🤖' },
+    { href: '/profile/risk-profile', label: '🎯 Risk Profile', icon: '🎯' },
   ];
 
   return (
