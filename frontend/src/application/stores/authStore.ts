@@ -36,6 +36,10 @@ export const useAuthStore = create<AuthState>()(
       error: null,
 
       login: async (email: string, password: string, rememberMe: boolean = false) => {
+        // Store remember me preference for Zustand persist
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('zustand_remember_me', rememberMe.toString());
+        }
         set({ isLoading: true, error: null });
         try {
           const { user } = await loginUseCase.execute({ email, password, rememberMe });
@@ -85,6 +89,12 @@ export const useAuthStore = create<AuthState>()(
           // Continue with logout even if API call fails
         } finally {
           await authService.clearTokens();
+          // Clear remember me preference
+          if (typeof window !== 'undefined') {
+            localStorage.removeItem('zustand_remember_me');
+            localStorage.removeItem('auth-storage');
+            sessionStorage.removeItem('auth-storage');
+          }
           set({
             user: null,
             isAuthenticated: false,
@@ -107,6 +117,29 @@ export const useAuthStore = create<AuthState>()(
     {
       name: 'auth-storage',
       partialize: (state) => ({ user: state.user, isAuthenticated: state.isAuthenticated }),
+      storage: {
+        getItem: (name) => {
+          if (typeof window === 'undefined') return null;
+          // Use the same storage as tokens
+          const rememberMe = localStorage.getItem('zustand_remember_me') === 'true' ||
+                            localStorage.getItem('remember_me') === 'true';
+          const storage = rememberMe ? localStorage : sessionStorage;
+          const value = storage.getItem(name);
+          return value ? JSON.parse(value) : null;
+        },
+        setItem: (name, value) => {
+          if (typeof window === 'undefined') return;
+          const rememberMe = localStorage.getItem('zustand_remember_me') === 'true' ||
+                            localStorage.getItem('remember_me') === 'true';
+          const storage = rememberMe ? localStorage : sessionStorage;
+          storage.setItem(name, JSON.stringify(value));
+        },
+        removeItem: (name) => {
+          if (typeof window === 'undefined') return;
+          localStorage.removeItem(name);
+          sessionStorage.removeItem(name);
+        },
+      },
     }
   )
 );
