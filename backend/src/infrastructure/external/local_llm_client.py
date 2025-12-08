@@ -1,15 +1,22 @@
 """Local LLM client using Ollama or direct LLaMA"""
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 import httpx
 import json
+import os
 from src.config import settings
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class LocalLLMClient:
     """Local LLM client using Ollama API"""
     
-    def __init__(self, base_url: str = "http://localhost:11434", model_name: str = "llama2"):
-        self.base_url = base_url
+    # Default Ollama URL - use Docker service name in container, localhost otherwise
+    DEFAULT_OLLAMA_URL = os.getenv("OLLAMA_URL", "http://ollama:11434")
+    
+    def __init__(self, base_url: str = None, model_name: str = "llama2"):
+        self.base_url = base_url or self.DEFAULT_OLLAMA_URL
         self.model_name = model_name
         self._client = httpx.AsyncClient(timeout=120.0)  # Longer timeout for local models
     
@@ -21,6 +28,23 @@ class LocalLLMClient:
         prompt: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Analyze stock using local LLM"""
+        # Check if model is available first
+        available_models = await self.list_available_models()
+        
+        if not available_models:
+            raise Exception(
+                "No LLM models installed in Ollama. Please install a model first:\n"
+                "  docker exec -it stock-analyzer-ollama ollama pull llama2\n"
+                "Or configure an API key (OpenAI, Anthropic, Gemini) in Settings."
+            )
+        
+        # Check if requested model is available
+        model_available = any(m.startswith(self.model_name) for m in available_models)
+        if not model_available:
+            # Try to use first available model
+            self.model_name = available_models[0].split(':')[0]
+            logger.info(f"Requested model not found, using: {self.model_name}")
+        
         system_prompt = self._get_system_prompt(analysis_type)
         user_prompt = prompt or self._get_default_prompt(analysis_type, symbol, stock_data)
         
@@ -37,7 +61,7 @@ class LocalLLMClient:
                     "options": {
                         "temperature": 0.7,
                         "top_p": 0.9,
-                        "max_tokens": 2000,
+                        "num_predict": 2000,
                     },
                 },
             )
@@ -55,6 +79,12 @@ class LocalLLMClient:
                     "format": "text",
                     "model": self.model_name,
                 }
+        except httpx.ConnectError:
+            raise Exception(
+                "Cannot connect to Ollama service. Please ensure Ollama is running:\n"
+                "  docker-compose up -d ollama\n"
+                "Or configure an API key (OpenAI, Anthropic, Gemini) in Settings."
+            )
         except Exception as e:
             raise Exception(f"Local LLM API error: {str(e)}")
     

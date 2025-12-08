@@ -52,10 +52,25 @@ async def exception_handler(request: Request, exc: Exception):
         )
     
     logger.exception(f"Unhandled exception: {exc}")
+    
+    # Return more detailed error in development/debug mode
+    error_message = str(exc) if str(exc) else "Internal server error"
+    
+    # Check for common LLM errors
+    if "LLM" in error_message or "Ollama" in error_message or "model" in error_message.lower():
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "error": error_message,
+                "status_code": status.HTTP_503_SERVICE_UNAVAILABLE,
+                "hint": "Please configure an LLM API key in Settings, or install a model in Ollama.",
+            },
+        )
+    
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={
-            "error": "Internal server error",
+            "error": error_message,
             "status_code": status.HTTP_500_INTERNAL_SERVER_ERROR,
         },
     )

@@ -30,8 +30,15 @@ export class StockRepository implements IStockRepository {
       historyPeriod?: string;
     }
   ): Promise<StockDetail> {
+    // Convert camelCase to snake_case for API
+    const params: Record<string, any> = {};
+    if (options?.includeAnalysis !== undefined) params.include_analysis = options.includeAnalysis;
+    if (options?.includeRecommendation !== undefined) params.include_recommendation = options.includeRecommendation;
+    if (options?.includeHistory !== undefined) params.include_history = options.includeHistory;
+    if (options?.historyPeriod !== undefined) params.history_period = options.historyPeriod;
+    
     const response = await this.apiClient.instance.get(`/api/v1/stocks/${symbol}/detail`, {
-      params: options,
+      params,
     });
     return response.data;
   }

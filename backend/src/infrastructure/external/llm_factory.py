@@ -19,7 +19,9 @@ class LLMFactory:
     ):
         """Create LLM client based on provider"""
         if provider == LLMProvider.LOCAL:
-            base_url = kwargs.get("base_url", "http://localhost:11434")
+            # Use Docker service name for Ollama in container
+            default_url = "http://ollama:11434"
+            base_url = kwargs.get("base_url", default_url)
             model = model_name or kwargs.get("model_name", "llama2")
             return LocalLLMClient(base_url=base_url, model_name=model)
         
