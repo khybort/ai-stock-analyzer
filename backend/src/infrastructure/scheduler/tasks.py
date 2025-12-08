@@ -1,4 +1,4 @@
-"""Celery tasks - User-focused automations"""
+"""Celery tasks - User-focused automations with async support"""
 from datetime import datetime, timedelta
 from src.infrastructure.scheduler.celery_app import celery_app
 from src.infrastructure.messaging.kafka_producer import kafka_producer
@@ -18,17 +18,12 @@ import asyncio
 logger = logging.getLogger(__name__)
 
 
-def get_or_create_event_loop():
-    """Get or create event loop for running async functions"""
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_closed():
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-    except RuntimeError:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-    return loop
+def run_async(coro):
+    """
+    Run async coroutine in Celery task context.
+    Uses asyncio.run() for clean event loop management.
+    """
+    return asyncio.run(coro)
 
 
 # ============================================================================
@@ -111,8 +106,7 @@ def auto_analyze_stock(stock_id: int, user_id: int, symbol: str):
                     "created_at": datetime.utcnow().isoformat()
                 }
         
-        loop = get_or_create_event_loop()
-        result = loop.run_until_complete(_auto_analyze())
+        result = run_async(_auto_analyze())
         return result
         
     except Exception as e:
@@ -154,8 +148,7 @@ def user_onboarding(user_id: int):
                     "onboarded_at": datetime.utcnow().isoformat()
                 }
         
-        loop = get_or_create_event_loop()
-        result = loop.run_until_complete(_onboard())
+        result = run_async(_onboard())
         return result
         
     except Exception as e:
@@ -230,8 +223,7 @@ def generate_recommendation(analysis_id: int, stock_id: int, user_id: int, analy
                     "created_at": datetime.utcnow().isoformat()
                 }
         
-        loop = get_or_create_event_loop()
-        result = loop.run_until_complete(_generate())
+        result = run_async(_generate())
         return result
         
     except Exception as e:
@@ -295,8 +287,7 @@ def execute_scheduled_analysis(schedule_id: int, stock_id: int, user_id: int, an
                     "executed_at": datetime.utcnow().isoformat(),
                 }
         
-        loop = get_or_create_event_loop()
-        result = loop.run_until_complete(_execute())
+        result = run_async(_execute())
         return result
         
     except Exception as e:
@@ -343,8 +334,7 @@ def fetch_stock_prices(symbol: str):
             
             return None
         
-        loop = get_or_create_event_loop()
-        result = loop.run_until_complete(_fetch())
+        result = run_async(_fetch())
         
         return {
             "status": "success",
@@ -438,8 +428,7 @@ def process_analysis(analysis_id: int, stock_id: int, user_id: int, analysis_typ
                 
                 return completed, result
         
-        loop = get_or_create_event_loop()
-        completed, result = loop.run_until_complete(_process())
+        completed, result = run_async(_process())
         
         # Auto-generate recommendation after successful analysis
         if completed and result:
@@ -468,8 +457,7 @@ def process_analysis(analysis_id: int, stock_id: int, user_id: int, analysis_typ
                         analysis.fail()
                         await analysis_repo.update(analysis)
             
-            loop = get_or_create_event_loop()
-            loop.run_until_complete(_mark_failed())
+            run_async(_mark_failed())
         except:
             pass
         
@@ -527,9 +515,7 @@ def check_and_execute_schedules():
                     "checked_at": now.isoformat(),
                 }
         
-        loop = get_or_create_event_loop()
-        result = loop.run_until_complete(_check())
-        return result
+        return run_async(_check())
         
     except Exception as e:
         logger.error(f"Error checking scheduled analyses: {e}")
@@ -588,9 +574,7 @@ def fetch_watched_stock_prices():
                     "fetched_at": datetime.utcnow().isoformat(),
                 }
         
-        loop = get_or_create_event_loop()
-        result = loop.run_until_complete(_fetch())
-        return result
+        return run_async(_fetch())
         
     except Exception as e:
         logger.error(f"Error fetching watched stock prices: {e}")
