@@ -8,6 +8,13 @@ from src.application.dtos.analysis import AnalysisResponse
 from src.application.dtos.recommendation import RecommendationResponse
 
 
+class AutomationStatus(BaseModel):
+    """Status of background automation tasks"""
+    auto_analysis_started: bool = False
+    analysis_pending: bool = False
+    message: Optional[str] = None
+
+
 class StockDetailResponse(BaseModel):
     """Complete stock detail with real-time data, analysis, and recommendation"""
     stock: StockResponse
@@ -21,6 +28,7 @@ class StockDetailResponse(BaseModel):
     historical_prices: List[Dict[str, Any]] = []
     market_data: Optional[Dict[str, Any]] = None
     updated_at: datetime
+    automation_status: Optional[AutomationStatus] = None
 
 
 class StockSearchDetailRequest(BaseModel):

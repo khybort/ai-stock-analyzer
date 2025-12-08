@@ -53,6 +53,14 @@ async def register(
     
     created_user = await user_repo.create(user)
     
+    # Trigger user onboarding in background
+    try:
+        from src.infrastructure.scheduler.tasks import user_onboarding
+        user_onboarding.delay(created_user.id)
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"User onboarding trigger failed: {e}")
+    
     return UserResponse(
         id=created_user.id,
         email=created_user.email,

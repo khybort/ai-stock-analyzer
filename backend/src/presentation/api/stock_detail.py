@@ -11,7 +11,7 @@ from src.infrastructure.database.repositories.recommendation_repository import R
 from src.infrastructure.external.yahoo_finance import YahooFinanceClient
 from src.infrastructure.cache.redis_cache import cache
 from src.infrastructure.services.real_time_stock_service import real_time_stock_service
-from src.application.dtos.stock_detail import StockDetailResponse, StockSearchDetailRequest
+from src.application.dtos.stock_detail import StockDetailResponse, StockSearchDetailRequest, AutomationStatus
 from src.application.dtos.stock import StockResponse, StockPriceResponse
 from src.application.dtos.analysis import AnalysisResponse
 from src.application.dtos.recommendation import RecommendationResponse
@@ -198,6 +198,23 @@ async def get_stock_detail(
         "pe_ratio": None,
     }
     
+    # USER-FOCUSED AUTOMATION: Auto-trigger analysis if user has no analysis for this stock
+    automation_status = None
+    if not all_analyses:
+        try:
+            from src.infrastructure.scheduler.tasks import auto_analyze_stock
+            # Trigger background task to create first analysis
+            auto_analyze_stock.delay(stock.id, user_id, stock.symbol)
+            automation_status = AutomationStatus(
+                auto_analysis_started=True,
+                analysis_pending=True,
+                message="We're automatically generating your first analysis. This may take a few moments."
+            )
+        except Exception as e:
+            # Don't fail the request if automation fails
+            import logging
+            logging.getLogger(__name__).warning(f"Auto-analyze trigger failed: {e}")
+    
     # Build response
     response = StockDetailResponse(
         stock=StockResponse(
@@ -219,6 +236,7 @@ async def get_stock_detail(
         historical_prices=historical_data,
         market_data=market_data,
         updated_at=datetime.utcnow(),
+        automation_status=automation_status,
     )
     
     # Cache for 1 minute (optional - continue if cache unavailable)

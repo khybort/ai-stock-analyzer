@@ -22,15 +22,15 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     worker_max_tasks_per_child=1000,
     beat_schedule={
-        # Periodic task to check and execute scheduled analyses
+        # Check and execute scheduled analyses every 10 minutes
         'check-scheduled-analyses': {
             'task': 'check_and_execute_schedules',
-            'schedule': crontab(minute='*/5'),  # Every 5 minutes
+            'schedule': crontab(minute='*/10'),  # Every 10 minutes
         },
-        # Periodic task to fetch stock prices for watched stocks
+        # Fetch stock prices every 15 minutes (reduced to avoid rate limits)
         'fetch-watched-stock-prices': {
             'task': 'fetch_watched_stock_prices',
-            'schedule': crontab(minute='*/5'),  # Every 5 minutes (reduced frequency to avoid rate limits)
+            'schedule': crontab(minute='*/15'),  # Every 15 minutes
         },
     },
 )

@@ -23,6 +23,12 @@ export interface StockPrice {
   closePrice?: number;
 }
 
+export interface AutomationStatus {
+  autoAnalysisStarted: boolean;
+  analysisPending: boolean;
+  message?: string;
+}
+
 export interface StockDetail extends Stock {
   currentPrice: StockPrice;
   priceChange24h?: number;
@@ -34,6 +40,7 @@ export interface StockDetail extends Stock {
   historicalPrices: HistoricalPrice[];
   marketData?: MarketData;
   updatedAt: string;
+  automationStatus?: AutomationStatus;
 }
 
 export interface HistoricalPrice {
