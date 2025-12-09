@@ -116,7 +116,7 @@ export default function StocksPage() {
     <MainLayout>
       <div className="min-h-[calc(100vh-200px)]">
         {/* Hero Section with Search */}
-        <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl mx-4 mt-4 mb-8">
+        <div className="relative bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl mx-4 mt-4 mb-8" style={{ overflow: 'visible' }}>
           {/* Background Pattern */}
           <div className="absolute inset-0 opacity-10">
             <div className="absolute inset-0" style={{
@@ -142,7 +142,7 @@ export default function StocksPage() {
             </p>
 
             {/* Search Box */}
-            <div className="max-w-2xl mx-auto relative">
+            <div className="max-w-2xl mx-auto relative" style={{ zIndex: 1 }}>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-5 flex items-center pointer-events-none">
                   <svg className="h-6 w-6 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -183,9 +183,20 @@ export default function StocksPage() {
 
               {/* Autocomplete Dropdown */}
               {isOpen && (
-                <div className="absolute z-50 w-full mt-2 bg-slate-800/95 backdrop-blur-xl border border-slate-700 rounded-2xl shadow-2xl shadow-black/20 overflow-hidden">
+                <div 
+                  className="absolute z-[9999] w-full mt-2 bg-slate-800/95 backdrop-blur-xl border border-slate-700 rounded-2xl shadow-2xl shadow-black/20"
+                  style={{
+                    position: 'absolute',
+                    top: '100%',
+                    left: 0,
+                    right: 0,
+                    maxHeight: '400px',
+                    overflowY: 'auto',
+                    overflowX: 'hidden',
+                  }}
+                >
                   {stocks && stocks.length > 0 ? (
-                    <div className="max-h-80 overflow-y-auto">
+                    <div className="py-1">
                       {stocks.map((stock, index) => (
                         <div
                           key={`${stock.symbol}-${index}`}
@@ -197,18 +208,18 @@ export default function StocksPage() {
                           }`}
                         >
                           <div className="flex items-center justify-between">
-                            <div className="flex items-center space-x-4">
-                              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-slate-700 to-slate-600 flex items-center justify-center">
+                            <div className="flex items-center space-x-4 flex-1 min-w-0">
+                              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-slate-700 to-slate-600 flex items-center justify-center flex-shrink-0">
                                 <span className="text-lg font-bold text-white">{stock.symbol.slice(0, 2)}</span>
                               </div>
-                              <div>
-                                <div className="font-semibold text-white text-lg">{stock.symbol}</div>
-                                <div className="text-sm text-slate-400">{stock.name}</div>
+                              <div className="flex-1 min-w-0">
+                                <div className="font-semibold text-white text-lg truncate">{stock.symbol}</div>
+                                <div className="text-sm text-slate-400 truncate">{stock.name}</div>
                               </div>
                             </div>
-                            <div className="text-right">
+                            <div className="text-right flex-shrink-0 ml-4">
                               {stock.exchange && (
-                                <div className="text-xs text-slate-500 bg-slate-700/50 px-2 py-1 rounded-lg">{stock.exchange}</div>
+                                <div className="text-xs text-slate-500 bg-slate-700/50 px-2 py-1 rounded-lg whitespace-nowrap">{stock.exchange}</div>
                               )}
                             </div>
                           </div>

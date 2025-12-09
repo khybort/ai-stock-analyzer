@@ -100,7 +100,7 @@ export default function StockSearchAutocomplete({
   };
 
   return (
-    <div className={`relative ${className}`}>
+    <div className={`relative ${className}`} style={{ zIndex: 1 }}>
       <div className="relative">
         <input
           ref={inputRef}
@@ -129,37 +129,54 @@ export default function StockSearchAutocomplete({
       {isOpen && stocks && stocks.length > 0 && (
         <div
           ref={dropdownRef}
-          className="absolute z-50 w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-lg max-h-60 overflow-auto"
+          className="absolute z-[9999] w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-2xl"
+          style={{ 
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+            maxHeight: '320px',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+          }}
         >
-          {stocks.map((stock, index) => (
-            <div
-              key={`${stock.symbol}-${index}`}
-              onClick={() => handleSelect(stock)}
-              className={`px-4 py-3 cursor-pointer hover:bg-gray-50 ${
-                index === selectedIndex ? 'bg-primary-50' : ''
-              } ${index === 0 ? 'rounded-t-lg' : ''} ${
-                index === stocks.length - 1 ? 'rounded-b-lg' : ''
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="font-semibold text-gray-900">{stock.symbol}</div>
-                  <div className="text-sm text-gray-500">{stock.name}</div>
-                  {stock.exchange && (
-                    <div className="text-xs text-gray-400 mt-1">{stock.exchange}</div>
+          <div className="py-1">
+            {stocks.map((stock, index) => (
+              <div
+                key={`${stock.symbol}-${index}`}
+                onClick={() => handleSelect(stock)}
+                className={`px-4 py-3 cursor-pointer hover:bg-gray-50 ${
+                  index === selectedIndex ? 'bg-primary-50' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-gray-900 truncate">{stock.symbol}</div>
+                    <div className="text-sm text-gray-500 truncate">{stock.name}</div>
+                    {stock.exchange && (
+                      <div className="text-xs text-gray-400 mt-1">{stock.exchange}</div>
+                    )}
+                  </div>
+                  {stock.sector && (
+                    <div className="text-xs text-gray-400 ml-4 flex-shrink-0">{stock.sector}</div>
                   )}
                 </div>
-                {stock.sector && (
-                  <div className="text-xs text-gray-400">{stock.sector}</div>
-                )}
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
 
       {isOpen && !isLoading && (!stocks || stocks.length === 0) && query.length > 0 && (
-        <div className="absolute z-50 w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-lg p-4 text-center text-gray-500">
+        <div 
+          className="absolute z-[9999] w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-2xl p-4 text-center text-gray-500"
+          style={{
+            position: 'absolute',
+            top: '100%',
+            left: 0,
+            right: 0,
+          }}
+        >
           No stocks found
         </div>
       )}
