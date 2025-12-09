@@ -22,14 +22,37 @@ function toSnakeCase(data: Record<string, any>): Record<string, any> {
 // Helper to transform snake_case API response to camelCase
 function transformAnalysis(data: any): Analysis {
   if (!data) return data;
+  
+  // Handle result field - it can be a dict with 'analysis' key or direct object
+  let result = data.result;
+  if (result && typeof result === 'object') {
+    // If result has 'analysis' key, extract it
+    if (result.analysis) {
+      // Try to parse as JSON if it's a string
+      if (typeof result.analysis === 'string') {
+        try {
+          const parsed = JSON.parse(result.analysis);
+          result = { ...result, parsed };
+        } catch {
+          // If not JSON, keep as string in a summary field
+          result = {
+            ...result,
+            summary: result.analysis,
+            raw: result.analysis,
+          };
+        }
+      }
+    }
+  }
+  
   return {
     id: data.id,
     stockId: data.stock_id,
     userId: data.user_id,
     analysisType: data.analysis_type,
     status: data.status,
-    result: data.result,
-    confidence: data.confidence ? parseFloat(data.confidence) : undefined,
+    result: result,
+    confidence: data.confidence ? parseFloat(String(data.confidence)) : undefined,
     createdAt: data.created_at,
     completedAt: data.completed_at,
   };
@@ -57,17 +80,60 @@ export class AnalysisRepository implements IAnalysisRepository {
   }
 
   async getByStockId(stockId: number, limit: number = 10): Promise<Analysis[]> {
-    const response = await this.apiClient.instance.get('/analysis', {
-      params: { stock_id: stockId, limit },
-    });
-    return (response.data || []).map(transformAnalysis);
+    try {
+      const response = await this.apiClient.instance.get('/analysis', {
+        params: { stock_id: stockId, limit },
+      });
+      
+      // API returns { analyses: [...], total, page, page_size }
+      let analyses = response.data?.analyses;
+      
+      // Fallback: if analyses is not in response.data, check if response.data is array
+      if (!analyses && Array.isArray(response.data)) {
+        analyses = response.data;
+      }
+      
+      if (!analyses) {
+        console.warn('No analyses found in API response:', response.data);
+        return [];
+      }
+      
+      return Array.isArray(analyses) ? analyses.map(transformAnalysis) : [];
+    } catch (error: any) {
+      console.error('Error fetching analyses:', error);
+      throw new Error(error.response?.data?.detail || error.message || 'Failed to fetch analyses');
+    }
   }
 
   async getByUserId(userId: number, limit: number = 10): Promise<Analysis[]> {
-    const response = await this.apiClient.instance.get('/analysis', {
-      params: { user_id: userId, limit },
-    });
-    return (response.data || []).map(transformAnalysis);
+    try {
+      const response = await this.apiClient.instance.get('/analysis', {
+        params: { user_id: userId, limit },
+      });
+      
+      // API returns { analyses: [...], total, page, page_size }
+      let analyses = response.data?.analyses;
+      
+      // Fallback: if analyses is not in response.data, check if response.data is array
+      if (!analyses && Array.isArray(response.data)) {
+        analyses = response.data;
+      }
+      
+      // Fallback: if still no analyses, try response.data directly
+      if (!analyses && response.data) {
+        analyses = response.data;
+      }
+      
+      if (!analyses) {
+        console.warn('No analyses found in API response:', response.data);
+        return [];
+      }
+      
+      return Array.isArray(analyses) ? analyses.map(transformAnalysis) : [];
+    } catch (error: any) {
+      console.error('Error fetching analyses:', error);
+      throw new Error(error.response?.data?.detail || error.message || 'Failed to fetch analyses');
+    }
   }
 
   async update(analysisId: number, data: Partial<Analysis>): Promise<Analysis> {

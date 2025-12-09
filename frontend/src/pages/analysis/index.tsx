@@ -118,8 +118,26 @@ export default function AnalysisListPage() {
 
         {/* Error State */}
         {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-6 text-center">
-            <p className="text-red-800">Failed to load analyses. Please try again.</p>
+          <div className="bg-red-50 border border-red-200 rounded-xl p-6">
+            <p className="text-red-800 font-semibold mb-2">Failed to load analyses</p>
+            <p className="text-red-600 text-sm mb-4">
+              {error instanceof Error ? error.message : 'Please try again.'}
+            </p>
+            <Button 
+              onClick={() => window.location.reload()} 
+              variant="primary" 
+              size="sm"
+            >
+              Retry
+            </Button>
+            {process.env.NODE_ENV === 'development' && (
+              <details className="mt-4">
+                <summary className="text-red-600 text-sm cursor-pointer">Error Details</summary>
+                <pre className="mt-2 text-xs bg-red-100 p-3 rounded overflow-auto">
+                  {JSON.stringify(error, null, 2)}
+                </pre>
+              </details>
+            )}
           </div>
         )}
 
