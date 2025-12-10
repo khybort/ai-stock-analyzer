@@ -13,7 +13,8 @@ export interface IAnalysisRepository {
 }
 
 export interface CreateAnalysisRequest {
-  stockId: number;
+  stockId?: number;
+  symbol?: string;
   analysisType: AnalysisType;
   customPrompt?: string;
   provider?: string;

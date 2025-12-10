@@ -97,8 +97,9 @@ export default function RiskProfilePage() {
   });
   
   const [showAnalysis, setShowAnalysis] = useState(false);
+  const [savedAnalysis, setSavedAnalysis] = useState<Partial<AIAnalysis> | null>(null);
 
-  // Fetch existing profile
+  // Fetch existing profile with saved analysis
   const { data: profile, isLoading } = useQuery<RiskProfile | null>({
     queryKey: ['riskProfile'],
     queryFn: async () => {
@@ -127,10 +128,41 @@ export default function RiskProfilePage() {
     },
   });
 
-  // Update form when profile loads
+  // Update form when profile loads and restore saved analysis
   useEffect(() => {
     if (profile) {
       setFormData(profile);
+
+      // If there's saved AI analysis, restore it
+      if (profile.aiRiskScore && profile.aiRecommendation) {
+        // Parse portfolio allocation from saved string
+        let portfolioAllocation: Record<string, number> = {};
+        if (profile.aiPortfolioSuggestion) {
+          try {
+            // It's stored as a stringified dict like "{'bonds': 25, 'large_cap': 30, ...}"
+            const cleaned = profile.aiPortfolioSuggestion
+              .replace(/'/g, '"'); // Convert Python dict to JSON
+            portfolioAllocation = JSON.parse(cleaned);
+          } catch (e) {
+            // Default allocation
+            portfolioAllocation = { bonds: 25, large_cap: 30, mid_cap: 15, small_cap: 10, international: 15, alternatives: 0, cash: 5 };
+          }
+        }
+
+        // Determine risk category from score
+        const riskCategory = profile.aiRiskScore < 30 ? 'Conservative'
+          : profile.aiRiskScore < 60 ? 'Moderate'
+          : 'Aggressive';
+
+        setSavedAnalysis({
+          riskScore: profile.aiRiskScore,
+          riskCategory,
+          aiRecommendation: profile.aiRecommendation,
+          portfolioAllocation,
+          recommendedStocks: [], // Will be fetched fresh if needed
+          screenersForYou: [], // Will be fetched fresh if needed
+        });
+      }
     }
   }, [profile]);
 
@@ -168,25 +200,49 @@ export default function RiskProfilePage() {
     },
   });
 
-  // AI Analysis mutation
+  // AI Analysis mutation with force_regenerate option
   const analysisMutation = useMutation<AIAnalysis>({
-    mutationFn: async () => {
+    mutationFn: async (forceRegenerate: boolean = false) => {
       const response = await apiClient.instance.post('/risk-profile/analyze', {
         include_stock_recommendations: true,
         include_portfolio_allocation: true,
+        force_regenerate: forceRegenerate,
       });
+      // Parse portfolio allocation - ensure it's a proper object with number values
+      let portfolioAllocation: Record<string, number> = {};
+      if (response.data.portfolio_allocation) {
+        if (typeof response.data.portfolio_allocation === 'string') {
+          try {
+            const cleaned = response.data.portfolio_allocation.replace(/'/g, '"');
+            portfolioAllocation = JSON.parse(cleaned);
+          } catch (e) {
+            console.error('Failed to parse portfolio_allocation:', e);
+          }
+        } else if (typeof response.data.portfolio_allocation === 'object') {
+          // Ensure all values are numbers
+          portfolioAllocation = Object.fromEntries(
+            Object.entries(response.data.portfolio_allocation).map(([key, value]) => [
+              key,
+              typeof value === 'number' ? value : typeof value === 'string' ? parseFloat(value) || 0 : 0
+            ])
+          );
+        }
+      }
+
       return {
         riskScore: response.data.risk_score,
         riskCategory: response.data.risk_category,
         aiRecommendation: response.data.ai_recommendation,
-        portfolioAllocation: response.data.portfolio_allocation,
-        recommendedStocks: response.data.recommended_stocks,
-        screenersForYou: response.data.screeners_for_you,
+        portfolioAllocation,
+        recommendedStocks: response.data.recommended_stocks || [],
+        screenersForYou: response.data.screeners_for_you || [],
       };
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['riskProfile'] });
       setShowAnalysis(true);
+      // Update saved analysis with fresh data
+      setSavedAnalysis(data);
       notificationService.success('AI analysis complete!');
     },
     onError: (error: any) => {
@@ -199,11 +255,11 @@ export default function RiskProfilePage() {
     await saveMutation.mutateAsync(formData);
   };
 
-  const handleAnalyze = async () => {
+  const handleAnalyze = async (forceRegenerate: boolean = false) => {
     if (!profile?.id) {
       await saveMutation.mutateAsync(formData);
     }
-    await analysisMutation.mutateAsync();
+    await analysisMutation.mutateAsync(forceRegenerate);
   };
 
   if (isLoading) {
@@ -487,76 +543,107 @@ export default function RiskProfilePage() {
               <Button
                 type="button"
                 variant="secondary"
-                onClick={handleAnalyze}
+                onClick={() => handleAnalyze(false)}
                 isLoading={analysisMutation.isPending}
                 className="flex-1"
               >
                 🤖 Get AI Analysis
               </Button>
+              {savedAnalysis && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => handleAnalyze(true)}
+                  isLoading={analysisMutation.isPending}
+                  className="flex-1 bg-gradient-to-r from-indigo-600 to-purple-600"
+                >
+                  🔄 Update Analysis
+                </Button>
+              )}
             </div>
           </form>
 
-          {/* AI Analysis Results */}
-          {showAnalysis && analysisMutation.data && (
-            <div className="mt-8 bg-gradient-to-br from-indigo-900/50 to-purple-900/50 rounded-xl p-6 border border-indigo-500/30">
-              <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-                🤖 AI Analysis Results
-              </h2>
-              
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-                <div className="bg-slate-800/50 rounded-lg p-4 text-center">
-                  <p className="text-slate-400 text-sm">Risk Score</p>
-                  <p className="text-4xl font-bold text-white">{analysisMutation.data.riskScore}</p>
-                  <p className="text-indigo-400">{analysisMutation.data.riskCategory}</p>
-                </div>
-                
-                <div className="bg-slate-800/50 rounded-lg p-4">
-                  <p className="text-slate-400 text-sm mb-2">Portfolio Allocation</p>
-                  {Object.entries(analysisMutation.data.portfolioAllocation).map(([key, value]) => (
-                    <div key={key} className="flex justify-between text-sm mb-1">
-                      <span className="text-white capitalize">{key.replace('_', ' ')}</span>
-                      <span className="text-indigo-400 font-mono">{value}%</span>
-                    </div>
-                  ))}
-                </div>
-                
-                <div className="bg-slate-800/50 rounded-lg p-4">
-                  <p className="text-slate-400 text-sm mb-2">Screeners For You</p>
-                  {analysisMutation.data.screenersForYou.map((screener) => (
-                    <span key={screener} className="inline-block bg-indigo-500/30 text-indigo-300 px-2 py-1 rounded text-xs mr-1 mb-1">
-                      {screener}
+          {/* AI Analysis Results - show fresh analysis or saved analysis */}
+          {(() => {
+            const analysisData = (showAnalysis && analysisMutation.data) ? analysisMutation.data : savedAnalysis;
+            const isSavedAnalysis = !showAnalysis && !!savedAnalysis;
+
+            if (!analysisData) return null;
+
+            return (
+              <div className="mt-8 bg-gradient-to-br from-indigo-900/50 to-purple-900/50 rounded-xl p-6 border border-indigo-500/30">
+                <div className="flex items-center justify-between mb-6">
+                  <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                    🤖 AI Analysis Results
+                  </h2>
+                  {isSavedAnalysis && (
+                    <span className="text-xs text-indigo-300 bg-indigo-500/20 px-2 py-1 rounded">
+                      Saved Analysis • Click "Get AI Analysis" for fresh results
                     </span>
-                  ))}
+                  )}
                 </div>
-              </div>
-              
-              <div className="bg-slate-800/50 rounded-lg p-4 mb-6">
-                <p className="text-slate-400 text-sm mb-2">AI Recommendation</p>
-                <p className="text-white whitespace-pre-line">{analysisMutation.data.aiRecommendation}</p>
-              </div>
-              
-              {analysisMutation.data.recommendedStocks.length > 0 && (
-                <div>
-                  <p className="text-slate-400 text-sm mb-2">Recommended Stocks Based on Your Profile</p>
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                    {analysisMutation.data.recommendedStocks.slice(0, 10).map((stock: any, i: number) => (
-                      <button
-                        key={i}
-                        onClick={() => router.push(`/stocks/${stock.symbol}`)}
-                        className="bg-slate-800 hover:bg-slate-700 rounded-lg p-3 text-left transition-colors"
-                      >
-                        <p className="text-white font-bold">{stock.symbol}</p>
-                        <p className="text-slate-400 text-xs truncate">{stock.name}</p>
-                        <p className={`text-sm ${stock.change_percent >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                          {stock.change_percent >= 0 ? '+' : ''}{stock.change_percent?.toFixed(2)}%
-                        </p>
-                      </button>
-                    ))}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                  <div className="bg-slate-800/50 rounded-lg p-4 text-center">
+                    <p className="text-slate-400 text-sm">Risk Score</p>
+                    <p className="text-4xl font-bold text-white">{analysisData.riskScore}</p>
+                    <p className="text-indigo-400">{analysisData.riskCategory}</p>
                   </div>
+
+                  {analysisData.portfolioAllocation && Object.keys(analysisData.portfolioAllocation).length > 0 && (
+                    <div className="bg-slate-800/50 rounded-lg p-4">
+                      <p className="text-slate-400 text-sm mb-2">Portfolio Allocation</p>
+                      {Object.entries(analysisData.portfolioAllocation)
+                        .filter(([_, value]) => typeof value === 'number')
+                        .map(([key, value]) => (
+                          <div key={key} className="flex justify-between text-sm mb-1">
+                            <span className="text-white capitalize">{key.replace('_', ' ')}</span>
+                            <span className="text-indigo-400 font-mono">{Number(value).toFixed(1)}%</span>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+
+                  {analysisData.screenersForYou && analysisData.screenersForYou.length > 0 && (
+                    <div className="bg-slate-800/50 rounded-lg p-4">
+                      <p className="text-slate-400 text-sm mb-2">Screeners For You</p>
+                      {analysisData.screenersForYou.map((screener) => (
+                        <span key={screener} className="inline-block bg-indigo-500/30 text-indigo-300 px-2 py-1 rounded text-xs mr-1 mb-1">
+                          {screener}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          )}
+
+                <div className="bg-slate-800/50 rounded-lg p-4 mb-6">
+                  <p className="text-slate-400 text-sm mb-2">AI Recommendation</p>
+                  <p className="text-white whitespace-pre-line">{analysisData.aiRecommendation}</p>
+                </div>
+
+                {analysisData.recommendedStocks && analysisData.recommendedStocks.length > 0 && (
+                  <div>
+                    <p className="text-slate-400 text-sm mb-2">Recommended Stocks Based on Your Profile</p>
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                      {analysisData.recommendedStocks.slice(0, 10).map((stock: any, i: number) => (
+                        <button
+                          key={i}
+                          onClick={() => router.push(`/stocks/${stock.symbol}`)}
+                          className="bg-slate-800 hover:bg-slate-700 rounded-lg p-3 text-left transition-colors"
+                        >
+                          <p className="text-white font-bold">{stock.symbol}</p>
+                          <p className="text-slate-400 text-xs truncate">{stock.name}</p>
+                          <p className={`text-sm ${stock.change_percent >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                            {stock.change_percent >= 0 ? '+' : ''}{stock.change_percent?.toFixed(2)}%
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
     </MainLayout>

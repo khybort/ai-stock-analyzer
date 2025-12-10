@@ -1,16 +1,87 @@
 """Google Gemini LLM client"""
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 import google.generativeai as genai
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class GeminiClient:
     """Google Gemini LLM client"""
     
-    def __init__(self, api_key: str, model_name: str = "gemini-pro"):
+    @staticmethod
+    def list_available_models(api_key: str) -> List[Dict[str, Any]]:
+        """
+        Dynamically fetch available Gemini models from Google API
+        
+        Returns list of models with their details:
+        - name: Model identifier
+        - display_name: Human-readable name
+        - description: Model description
+        - supported_generation_methods: Available methods
+        """
+        try:
+            genai.configure(api_key=api_key)
+            models = genai.list_models()
+            
+            available_models = []
+            for model in models:
+                # Only include models that support generateContent
+                if 'generateContent' in model.supported_generation_methods:
+                    model_info = {
+                        "name": model.name.replace('models/', ''),
+                        "display_name": model.display_name or model.name.replace('models/', ''),
+                        "description": getattr(model, 'description', ''),
+                        "supported_methods": list(model.supported_generation_methods),
+                        "input_token_limit": getattr(model, 'input_token_limit', None),
+                        "output_token_limit": getattr(model, 'output_token_limit', None),
+                    }
+                    available_models.append(model_info)
+            
+            # Sort by name
+            available_models.sort(key=lambda x: x['name'])
+            
+            logger.info(f"Found {len(available_models)} available Gemini models")
+            return available_models
+            
+        except Exception as e:
+            logger.error(f"Error fetching Gemini models: {e}")
+            # Return default models as fallback
+            return [
+                {
+                    "name": "gemini-1.5-flash",
+                    "display_name": "Gemini 1.5 Flash",
+                    "description": "Fast and efficient model for quick responses",
+                    "supported_methods": ["generateContent"],
+                },
+                {
+                    "name": "gemini-1.5-pro",
+                    "display_name": "Gemini 1.5 Pro",
+                    "description": "Most capable model for complex tasks",
+                    "supported_methods": ["generateContent"],
+                },
+                {
+                    "name": "gemini-pro",
+                    "display_name": "Gemini Pro (Legacy)",
+                    "description": "Previous generation model",
+                    "supported_methods": ["generateContent"],
+                },
+            ]
+    
+    def __init__(self, api_key: str, model_name: str = "gemini-1.5-flash"):
         genai.configure(api_key=api_key)
         self.model_name = model_name
-        self._model = genai.GenerativeModel(model_name)
+        try:
+            self._model = genai.GenerativeModel(model_name)
+        except Exception as e:
+            # Fallback to flash if pro fails
+            if "gemini-pro" in model_name or "gemini-1.5-pro" in model_name:
+                logger.warning(f"Model {model_name} failed, falling back to gemini-1.5-flash")
+                self.model_name = "gemini-1.5-flash"
+                self._model = genai.GenerativeModel(self.model_name)
+            else:
+                raise e
     
     async def analyze_stock(
         self,
@@ -37,15 +108,11 @@ class GeminiClient:
             
             content = response.text
             
-            # Try to parse as JSON, fallback to text
-            try:
-                return json.loads(content)
-            except json.JSONDecodeError:
-                return {
-                    "analysis": content,
-                    "format": "text",
-                    "model": self.model_name,
-                }
+            # Enhanced JSON parsing with fallback
+            from src.infrastructure.external.llm_client import LLMClient
+            result = LLMClient._parse_response(content)
+            result["model"] = self.model_name
+            return result
         except Exception as e:
             raise Exception(f"Gemini API error: {str(e)}")
     
@@ -84,15 +151,45 @@ class GeminiClient:
         symbol: str,
         stock_data: Dict[str, Any],
     ) -> str:
-        """Get default user prompt"""
+        """Get optimized default user prompt with more context"""
+        # Build comprehensive stock data string
+        data_parts = []
+        
+        if stock_data.get('price'):
+            data_parts.append(f"Current Price: ${stock_data['price']:.2f}")
+        if stock_data.get('volume'):
+            data_parts.append(f"Volume: {stock_data['volume']:,}")
+        if stock_data.get('sector'):
+            data_parts.append(f"Sector: {stock_data['sector']}")
+        if stock_data.get('industry'):
+            data_parts.append(f"Industry: {stock_data['industry']}")
+        if stock_data.get('market_cap'):
+            data_parts.append(f"Market Cap: ${stock_data['market_cap']:,}")
+        if stock_data.get('pe_ratio'):
+            data_parts.append(f"P/E Ratio: {stock_data['pe_ratio']:.2f}")
+        if stock_data.get('historical_prices'):
+            prices = stock_data['historical_prices']
+            if len(prices) > 0:
+                price_change = ((prices[-1] - prices[0]) / prices[0] * 100) if prices[0] > 0 else 0
+                data_parts.append(f"30-day Price Change: {price_change:.2f}%")
+        if stock_data.get('price_change_30d'):
+            data_parts.append(f"30-day Price Change: {stock_data['price_change_30d']:.2f}%")
+        
+        data_string = "\n".join(data_parts) if data_parts else "Limited data available"
+        
         return f"""
-        Analyze the stock {symbol} with the following data:
-        
-        Current Price: ${stock_data.get('price', 'N/A')}
-        Volume: {stock_data.get('volume', 'N/A')}
-        Market Cap: {stock_data.get('market_cap', 'N/A')}
-        P/E Ratio: {stock_data.get('pe_ratio', 'N/A')}
-        
-        Please provide a detailed {analysis_type} analysis in JSON format.
-        """
+Analyze the stock {symbol} ({stock_data.get('name', symbol)}) with the following data:
+
+{data_string}
+
+Please provide a detailed {analysis_type} analysis in JSON format with the following structure:
+- sentiment: overall market sentiment (very_positive, positive, neutral, negative, very_negative)
+- trend: price trend direction (strong_uptrend, uptrend, neutral, downtrend, strong_downtrend)
+- risk_level: investment risk level (low, medium, high, very_high)
+- confidence: analysis confidence score (0.0 to 1.0)
+- reasoning: detailed explanation of your analysis
+- recommendation: actionable recommendation (strong_buy, buy, hold, sell, strong_sell)
+
+Ensure all fields are included and the response is valid JSON.
+"""
 

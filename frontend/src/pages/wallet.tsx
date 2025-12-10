@@ -1,5 +1,6 @@
 /**
  * Wallet Page - Trading & Transaction History
+ * With deposit functionality and weekly limits
  */
 import { useState } from 'react';
 import { useRouter } from 'next/router';
@@ -15,6 +16,14 @@ import StockSearchAutocomplete from '@/presentation/components/common/StockSearc
 
 const authService = new AuthService();
 const apiClient = new ApiClient(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000', authService);
+
+interface Wallet {
+  balance: number;
+  totalDeposited: number;
+  weeklyDepositUsed: number;
+  weeklyDepositRemaining: number | null;
+  isAdmin: boolean;
+}
 
 interface Transaction {
   id: number;
@@ -46,20 +55,25 @@ export default function WalletPage() {
   useAuth('/login');
   const router = useRouter();
   const queryClient = useQueryClient();
-  
+
   const [tradeMode, setTradeMode] = useState<'buy' | 'sell'>('buy');
   const [selectedStock, setSelectedStock] = useState<any>(null);
   const [shares, setShares] = useState('');
   const [showTradeModal, setShowTradeModal] = useState(false);
+  const [showDepositModal, setShowDepositModal] = useState(false);
+  const [depositAmount, setDepositAmount] = useState('');
 
-  // Fetch wallet
-  const { data: wallet, isLoading: walletLoading } = useQuery({
+  // Fetch wallet with weekly limit info
+  const { data: wallet, isLoading: walletLoading } = useQuery<Wallet>({
     queryKey: ['wallet'],
     queryFn: async () => {
       const response = await apiClient.instance.get('/wallet');
       return {
         balance: parseFloat(response.data.balance),
         totalDeposited: parseFloat(response.data.total_deposited),
+        weeklyDepositUsed: parseFloat(response.data.weekly_deposit_used || '0'),
+        weeklyDepositRemaining: response.data.weekly_deposit_remaining ? parseFloat(response.data.weekly_deposit_remaining) : null,
+        isAdmin: response.data.is_admin || false,
       };
     },
   });
@@ -126,9 +140,42 @@ export default function WalletPage() {
     },
   });
 
+  // Deposit mutation
+  const depositMutation = useMutation({
+    mutationFn: async (amount: number) => {
+      const response = await apiClient.instance.post('/wallet/deposit', {
+        amount: amount,
+      });
+      return response.data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['wallet'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      notificationService.success(`Successfully deposited $${parseFloat(depositAmount).toLocaleString()}`);
+      setShowDepositModal(false);
+      setDepositAmount('');
+    },
+    onError: (error: any) => {
+      notificationService.error(error.response?.data?.detail || 'Deposit failed');
+    },
+  });
+
   const resetForm = () => {
     setSelectedStock(null);
     setShares('');
+  };
+
+  const handleDeposit = () => {
+    const amount = parseFloat(depositAmount);
+    if (isNaN(amount) || amount <= 0) {
+      notificationService.error('Please enter a valid amount');
+      return;
+    }
+    if (!wallet?.isAdmin && wallet?.weeklyDepositRemaining !== null && wallet?.weeklyDepositRemaining !== undefined && amount > wallet.weeklyDepositRemaining) {
+      notificationService.error(`Amount exceeds your weekly limit. Max: $${wallet.weeklyDepositRemaining.toLocaleString()}`);
+      return;
+    }
+    depositMutation.mutate(amount);
   };
 
   const handleTrade = () => {
@@ -197,15 +244,31 @@ export default function WalletPage() {
 
           {/* Balance Card */}
           <div className="bg-gradient-to-r from-emerald-600 to-teal-600 rounded-2xl p-8 mb-8">
-            <p className="text-white/80 text-sm mb-2">Available Balance</p>
-            {walletLoading ? (
-              <Skeleton className="h-12 w-48 bg-white/20" />
-            ) : (
-              <p className="text-5xl font-bold text-white font-mono">
-                {formatCurrency(wallet?.balance || 0)}
-              </p>
-            )}
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-white/80 text-sm mb-2">Available Balance</p>
+                {walletLoading ? (
+                  <Skeleton className="h-12 w-48 bg-white/20" />
+                ) : (
+                  <p className="text-5xl font-bold text-white font-mono">
+                    {formatCurrency(wallet?.balance || 0)}
+                  </p>
+                )}
+              </div>
+              {wallet?.isAdmin && (
+                <span className="px-3 py-1 bg-amber-500 text-white text-sm font-semibold rounded-full">
+                  Admin
+                </span>
+              )}
+            </div>
             <div className="flex gap-4 mt-6">
+              <Button
+                onClick={() => setShowDepositModal(true)}
+                variant="secondary"
+                className="bg-white/20 hover:bg-white/30 text-white border-white/30"
+              >
+                💵 Deposit
+              </Button>
               <Button
                 onClick={() => {
                   setTradeMode('buy');
@@ -230,13 +293,33 @@ export default function WalletPage() {
           </div>
 
           {/* Stats */}
-          <div className="grid grid-cols-3 gap-4 mb-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
             <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50">
               <p className="text-slate-400 text-sm">Total Deposited</p>
               <p className="text-xl font-bold text-white font-mono">
                 {formatCurrency(wallet?.totalDeposited || 0)}
               </p>
             </div>
+            {!wallet?.isAdmin && (
+              <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50">
+                <p className="text-slate-400 text-sm">Weekly Limit Remaining</p>
+                <p className="text-xl font-bold text-emerald-400 font-mono">
+                  {wallet?.weeklyDepositRemaining !== null && wallet?.weeklyDepositRemaining !== undefined
+                    ? formatCurrency(wallet.weeklyDepositRemaining)
+                    : 'Unlimited'}
+                </p>
+                <p className="text-xs text-slate-500 mt-1">
+                  Used: {formatCurrency(wallet?.weeklyDepositUsed || 0)} / $10,000
+                </p>
+              </div>
+            )}
+            {wallet?.isAdmin && (
+              <div className="bg-slate-800/50 rounded-xl p-4 border border-amber-500/30">
+                <p className="text-slate-400 text-sm">Deposit Limit</p>
+                <p className="text-xl font-bold text-amber-400">Unlimited</p>
+                <p className="text-xs text-slate-500 mt-1">Admin privileges</p>
+              </div>
+            )}
             <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50">
               <p className="text-slate-400 text-sm">Trades Today</p>
               <p className="text-xl font-bold text-white">
@@ -416,6 +499,124 @@ export default function WalletPage() {
                 onClick={() => {
                   setShowTradeModal(false);
                   resetForm();
+                }}
+                variant="secondary"
+                className="flex-1"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Deposit Modal */}
+      {showDepositModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+          <div className="bg-slate-800 rounded-2xl p-8 max-w-lg w-full mx-4 border border-slate-700">
+            <h2 className="text-2xl font-bold text-white mb-6">💵 Deposit Funds</h2>
+
+            {/* Current Balance */}
+            <div className="bg-slate-700/50 rounded-lg p-4 mb-6">
+              <p className="text-slate-400 text-sm">Current Balance</p>
+              <p className="text-2xl font-bold text-white font-mono">
+                {formatCurrency(wallet?.balance || 0)}
+              </p>
+            </div>
+
+            {/* Weekly Limit Info (for non-admins) */}
+            {!wallet?.isAdmin && (
+              <div className="bg-indigo-500/20 border border-indigo-500/30 rounded-lg p-4 mb-6">
+                <p className="text-indigo-300 text-sm font-medium mb-2">Weekly Deposit Limit</p>
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-300">Used this week:</span>
+                  <span className="text-white font-mono">{formatCurrency(wallet?.weeklyDepositUsed || 0)}</span>
+                </div>
+                <div className="flex justify-between text-sm mt-1">
+                  <span className="text-slate-300">Remaining:</span>
+                  <span className="text-emerald-400 font-mono font-semibold">
+                    {wallet?.weeklyDepositRemaining !== null && wallet?.weeklyDepositRemaining !== undefined
+                      ? formatCurrency(wallet.weeklyDepositRemaining)
+                      : formatCurrency(0)}
+                  </span>
+                </div>
+                <div className="w-full bg-slate-700 rounded-full h-2 mt-3">
+                  <div
+                    className="bg-indigo-500 rounded-full h-2 transition-all"
+                    style={{ width: `${((wallet?.weeklyDepositUsed || 0) / 10000) * 100}%` }}
+                  />
+                </div>
+                <p className="text-xs text-slate-400 mt-2">
+                  Limit resets every 7 days
+                </p>
+              </div>
+            )}
+
+            {/* Admin Badge */}
+            {wallet?.isAdmin && (
+              <div className="bg-amber-500/20 border border-amber-500/30 rounded-lg p-4 mb-6">
+                <div className="flex items-center gap-2">
+                  <span className="text-xl">👑</span>
+                  <div>
+                    <p className="text-amber-300 font-semibold">Admin Privileges</p>
+                    <p className="text-amber-300/80 text-sm">No deposit limits apply to your account</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Amount Input */}
+            <div className="mb-6">
+              <label className="block text-sm text-slate-400 mb-2">Amount to Deposit</label>
+              <div className="relative">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-xl">$</span>
+                <input
+                  type="number"
+                  value={depositAmount}
+                  onChange={(e) => setDepositAmount(e.target.value)}
+                  placeholder={wallet?.isAdmin ? "1000" : `Max: ${((wallet?.weeklyDepositRemaining !== null && wallet?.weeklyDepositRemaining !== undefined) ? wallet.weeklyDepositRemaining : 0).toLocaleString()}`}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg pl-10 pr-4 py-3 text-white text-xl font-mono focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              {!wallet?.isAdmin && wallet?.weeklyDepositRemaining !== null && wallet?.weeklyDepositRemaining !== undefined && parseFloat(depositAmount) > wallet.weeklyDepositRemaining && (
+                <p className="text-red-400 text-sm mt-2">
+                  Amount exceeds your weekly limit
+                </p>
+              )}
+            </div>
+
+            {/* Quick Amount Buttons */}
+            <div className="flex gap-2 mb-6">
+              {[100, 500, 1000, 5000].map((amount) => (
+                <button
+                  key={amount}
+                  onClick={() => setDepositAmount(amount.toString())}
+                  disabled={!wallet?.isAdmin && wallet?.weeklyDepositRemaining !== null && wallet?.weeklyDepositRemaining !== undefined && amount > wallet.weeklyDepositRemaining}
+                  className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    !wallet?.isAdmin && wallet?.weeklyDepositRemaining !== null && wallet?.weeklyDepositRemaining !== undefined && amount > wallet.weeklyDepositRemaining
+                      ? 'bg-slate-700/30 text-slate-500 cursor-not-allowed'
+                      : 'bg-slate-700 text-white hover:bg-slate-600'
+                  }`}
+                >
+                  ${amount.toLocaleString()}
+                </button>
+              ))}
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex gap-3">
+              <Button
+                onClick={handleDeposit}
+                variant="primary"
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700"
+                disabled={depositMutation.isPending || !depositAmount || parseFloat(depositAmount) <= 0}
+              >
+                {depositMutation.isPending ? 'Processing...' : 'Deposit'}
+              </Button>
+              <Button
+                onClick={() => {
+                  setShowDepositModal(false);
+                  setDepositAmount('');
                 }}
                 variant="secondary"
                 className="flex-1"

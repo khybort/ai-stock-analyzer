@@ -1,6 +1,7 @@
 """Main FastAPI application"""
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from contextlib import asynccontextmanager
 
 from src.config import settings
@@ -78,6 +79,32 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# GZip compression middleware for better performance
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+# Security headers middleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
+
+# Add security headers via custom middleware
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        # Add security headers
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        # Only add HSTS in production
+        if not settings.DEBUG:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        return response
+
+app.add_middleware(SecurityHeadersMiddleware)
+
 # Include routers
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
@@ -110,9 +137,61 @@ async def health_check():
 
 @app.get("/ready")
 async def readiness_check():
-    """Readiness check endpoint"""
-    # TODO: Check database, redis, kafka connections
-    return {"status": "ready"}
+    """Readiness check endpoint - checks all critical dependencies"""
+    checks = {
+        "database": False,
+        "redis": False,
+        "kafka": False,
+    }
+    errors = []
+    
+    # Check database
+    try:
+        from src.infrastructure.database.base import AsyncSessionLocal
+        from sqlalchemy import text
+        async with AsyncSessionLocal() as session:
+            await session.execute(text("SELECT 1"))
+        checks["database"] = True
+    except Exception as e:
+        errors.append(f"Database: {str(e)}")
+    
+    # Check Redis
+    try:
+        from src.infrastructure.cache.redis_cache import cache
+        await cache.set("health_check", "ok", ttl=1)
+        result = await cache.get("health_check")
+        if result == "ok":
+            checks["redis"] = True
+    except Exception as e:
+        errors.append(f"Redis: {str(e)}")
+    
+    # Check Kafka (producer connection)
+    try:
+        from src.infrastructure.messaging.kafka_producer import kafka_producer
+        # Try to get metadata to verify connection
+        if kafka_producer._producer:
+            checks["kafka"] = True
+    except Exception as e:
+        errors.append(f"Kafka: {str(e)}")
+    
+    all_ready = all(checks.values())
+    
+    if all_ready:
+        return {
+            "status": "ready",
+            "checks": checks
+        }
+    else:
+        from fastapi import status
+        from fastapi.responses import JSONResponse
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "not_ready",
+                "checks": checks,
+                "errors": errors
+            }
+        )
 
 
 if __name__ == "__main__":

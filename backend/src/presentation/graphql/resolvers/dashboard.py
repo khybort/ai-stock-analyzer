@@ -9,6 +9,8 @@ from src.infrastructure.database.repositories.analysis_repository import Analysi
 from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
 from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
 from src.infrastructure.database.repositories.widget_repository import WidgetRepository
+from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
+from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.domain.entities.analysis import AnalysisStatus
 from src.domain.entities.schedule import ScheduleStatus
 from src.presentation.graphql.types.dashboard import DashboardSummaryType
@@ -40,6 +42,8 @@ class DashboardResolver:
         analysis_repo = AnalysisRepository(db)
         schedule_repo = ScheduleRepository(db)
         recommendation_repo = RecommendationRepository(db)
+        watchlist_repo = WatchlistRepository(db)
+        stock_repo = StockRepository(db)
         
         # Get widget count
         widgets = await widget_repo.get_by_user_id(user_id)
@@ -87,13 +91,28 @@ class DashboardResolver:
             for r in recommendations
         ]
         
+        # Get watchlist stocks
+        watchlist_entries = await watchlist_repo.get_by_user_id(user_id, limit=10)
+        watchlist_stocks = []
+        for entry in watchlist_entries:
+            stock = await stock_repo.get_by_id(entry.stock_id)
+            if stock:
+                watchlist_stocks.append(StockType(
+                    id=stock.id,
+                    symbol=stock.symbol,
+                    name=stock.name,
+                    exchange=stock.exchange,
+                    sector=stock.sector,
+                    industry=stock.industry,
+                ))
+        
         return DashboardSummaryType(
             total_analyses=total_analyses,
             active_schedules=active_schedules,
             total_widgets=total_widgets,
             recent_analyses=recent_analyses,
             top_recommendations=top_recommendations,
-            watchlist_stocks=None,  # TODO: Implement watchlist
+            watchlist_stocks=watchlist_stocks if watchlist_stocks else None,
             widgets=None,  # Optional: include widgets if needed
         )
     

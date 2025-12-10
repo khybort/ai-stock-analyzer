@@ -15,6 +15,7 @@ import { StockDetail } from '@/domain/entities/Stock';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Button from '@/presentation/components/common/Button';
 import { notificationService } from '@/infrastructure/services/NotificationService';
+import { WatchlistRepository } from '@/infrastructure/repositories/WatchlistRepository';
 import {
   SkeletonChart,
   SkeletonCard,
@@ -34,6 +35,7 @@ const apiClient = new ApiClient(
   authService
 );
 const stockRepository = new StockRepository(apiClient);
+const watchlistRepository = new WatchlistRepository(apiClient);
 
 // Time period options
 const TIME_PERIODS = [
@@ -360,8 +362,8 @@ const AnalysisCard = memo(({ analysis }: { analysis: any }) => {
             {analysis.analysisType}
           </span>
           <span className={`px-3 py-1 rounded-full text-sm font-medium ${
-            analysis.status === 'completed' 
-              ? 'bg-emerald-500/20 text-emerald-400' 
+            analysis.status === 'completed'
+              ? 'bg-emerald-500/20 text-emerald-400'
               : analysis.status === 'failed'
                 ? 'bg-red-500/20 text-red-400'
                 : 'bg-amber-500/20 text-amber-400'
@@ -373,7 +375,7 @@ const AnalysisCard = memo(({ analysis }: { analysis: any }) => {
           {new Date(analysis.createdAt).toLocaleString()}
         </span>
       </div>
-      
+
       {analysis.confidence && (
         <p className="text-sm text-slate-300 mb-3">
           Confidence: <span className="text-white font-semibold">{(analysis.confidence * 100).toFixed(1)}%</span>
@@ -404,17 +406,165 @@ const AnalysisCard = memo(({ analysis }: { analysis: any }) => {
 });
 AnalysisCard.displayName = 'AnalysisCard';
 
+// Quick Analysis Panel
+const QuickAnalysisPanel = memo(({
+  symbol,
+  onAnalysisStart,
+  onAnalysisComplete,
+}: {
+  symbol: string;
+  onAnalysisStart: () => void;
+  onAnalysisComplete: () => void;
+}) => {
+  const [selectedType, setSelectedType] = useState('comprehensive');
+  const [isRunning, setIsRunning] = useState(false);
+  const queryClient = useQueryClient();
+
+  const analysisTypes = [
+    { value: 'comprehensive', label: 'Comprehensive', icon: '📊', desc: 'Full analysis' },
+    { value: 'technical', label: 'Technical', icon: '📈', desc: 'Price patterns' },
+    { value: 'fundamental', label: 'Fundamental', icon: '💰', desc: 'Financials' },
+    { value: 'sentiment', label: 'Sentiment', icon: '💬', desc: 'Market mood' },
+  ];
+
+  const analysisMutation = useMutation({
+    mutationFn: async (type: string) => {
+      const response = await apiClient.instance.post('/analysis', {
+        symbol: symbol,
+        analysis_type: type,
+      });
+      return response.data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['stock', 'detail', symbol] });
+      queryClient.invalidateQueries({ queryKey: ['analysis'] });
+      
+      // Check if analysis is pending or completed
+      if (data.status === 'pending') {
+        notificationService.success('Analysis started! It will complete shortly.');
+        // Poll for completion
+        const pollInterval = setInterval(async () => {
+          try {
+            const checkResponse = await apiClient.instance.get(`/analysis/${data.id}`);
+            if (checkResponse.data.status === 'completed') {
+              clearInterval(pollInterval);
+              queryClient.invalidateQueries({ queryKey: ['stock', 'detail', symbol] });
+              notificationService.success('Analysis completed!');
+              onAnalysisComplete();
+            } else if (checkResponse.data.status === 'failed') {
+              clearInterval(pollInterval);
+              notificationService.error('Analysis failed');
+            }
+          } catch (err) {
+            // Ignore polling errors
+          }
+        }, 3000);
+        
+        // Stop polling after 5 minutes
+        setTimeout(() => clearInterval(pollInterval), 300000);
+      } else {
+        notificationService.success('Analysis completed!');
+        onAnalysisComplete();
+      }
+      setIsRunning(false);
+    },
+    onError: (error: any) => {
+      const errorMessage = error.response?.data?.detail || error.message || 'Analysis failed';
+      notificationService.error(`Analysis failed: ${errorMessage}`);
+      setIsRunning(false);
+      console.error('Analysis error:', error);
+    },
+  });
+
+  const handleRunAnalysis = () => {
+    setIsRunning(true);
+    onAnalysisStart();
+    analysisMutation.mutate(selectedType);
+  };
+
+  return (
+    <div className="bg-slate-800/50 rounded-xl p-4 border border-slate-700/50 mb-6">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-white font-semibold flex items-center gap-2">
+          🤖 Quick AI Analysis
+        </h3>
+        {isRunning && (
+          <span className="text-sm text-indigo-400 animate-pulse">
+            Analyzing...
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
+        {analysisTypes.map((type) => (
+          <button
+            key={type.value}
+            onClick={() => setSelectedType(type.value)}
+            className={`p-3 rounded-lg text-left transition-all ${
+              selectedType === type.value
+                ? 'bg-indigo-500/20 border border-indigo-500/50'
+                : 'bg-slate-700/30 border border-slate-700/50 hover:bg-slate-700/50'
+            }`}
+          >
+            <div className="flex items-center gap-2 mb-1">
+              <span>{type.icon}</span>
+              <span className="text-white text-sm font-medium">{type.label}</span>
+            </div>
+            <p className="text-xs text-slate-400">{type.desc}</p>
+          </button>
+        ))}
+      </div>
+
+      <Button
+        onClick={handleRunAnalysis}
+        variant="primary"
+        className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700"
+        disabled={isRunning || analysisMutation.isPending}
+      >
+        {isRunning || analysisMutation.isPending ? (
+          <div className="flex items-center justify-center gap-2">
+            <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+            </svg>
+            <span>Running {selectedType} analysis...</span>
+          </div>
+        ) : (
+          <div className="flex items-center justify-center gap-2">
+            <span>🤖</span>
+            <span>Run {selectedType.charAt(0).toUpperCase() + selectedType.slice(1)} Analysis</span>
+          </div>
+        )}
+      </Button>
+      
+      {isRunning && (
+        <div className="mt-3 bg-indigo-500/10 border border-indigo-500/30 rounded-lg p-3">
+          <p className="text-sm text-indigo-300 flex items-center gap-2">
+            <svg className="animate-pulse h-4 w-4" fill="currentColor" viewBox="0 0 20 20">
+              <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd" />
+            </svg>
+            Analysis is processing. This may take a few moments...
+          </p>
+        </div>
+      )}
+    </div>
+  );
+});
+QuickAnalysisPanel.displayName = 'QuickAnalysisPanel';
+
 export default function StockDetailPage() {
   useAuth('/login');
   const router = useRouter();
   const { symbol } = router.query;
-  
+  const queryClient = useQueryClient();
+
   // State
   const [selectedPeriod, setSelectedPeriod] = useState<typeof TIME_PERIODS[number]>(TIME_PERIODS[2]); // Default 1M
   const [wsClient, setWsClient] = useState<WebSocketClient | null>(null);
   const [realTimePrice, setRealTimePrice] = useState<number | null>(null);
   const [previousPrice, setPreviousPrice] = useState<number | null>(null);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
 
   // Fetch stock detail
   const { data: stockDetail, isLoading, error, refetch } = useQuery<StockDetail>({
@@ -430,6 +580,41 @@ export default function StockDetailPage() {
     staleTime: 30000,
     gcTime: 300000,
     retry: 2,
+  });
+
+  // Check if stock is in watchlist (after stockDetail is fetched)
+  const { data: isInWatchlist, refetch: refetchWatchlist } = useQuery<boolean>({
+    queryKey: ['watchlist', 'check', stockDetail?.id],
+    queryFn: () => {
+      if (!stockDetail?.id) return false;
+      return watchlistRepository.checkWatchlist(stockDetail.id);
+    },
+    enabled: !!stockDetail?.id,
+  });
+
+  // Watchlist mutations
+  const addToWatchlistMutation = useMutation({
+    mutationFn: (stockId: number) => watchlistRepository.addToWatchlist(stockId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['watchlist'] });
+      refetchWatchlist();
+      notificationService.success('Added to watchlist');
+    },
+    onError: (error: any) => {
+      notificationService.error(error.response?.data?.detail || 'Failed to add to watchlist');
+    },
+  });
+
+  const removeFromWatchlistMutation = useMutation({
+    mutationFn: (stockId: number) => watchlistRepository.removeFromWatchlist(stockId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['watchlist'] });
+      refetchWatchlist();
+      notificationService.success('Removed from watchlist');
+    },
+    onError: (error: any) => {
+      notificationService.error(error.response?.data?.detail || 'Failed to remove from watchlist');
+    },
   });
 
   // Handle period change
@@ -575,6 +760,38 @@ export default function StockDetailPage() {
                   <span className="px-3 py-1 bg-slate-800 text-slate-300 rounded-lg text-sm">
                     {stockDetail.exchange}
                   </span>
+                  {stockDetail.id && (
+                    <button
+                      onClick={() => {
+                        if (isInWatchlist) {
+                          if (confirm('Remove this stock from your watchlist?')) {
+                            removeFromWatchlistMutation.mutate(stockDetail.id);
+                          }
+                        } else {
+                          addToWatchlistMutation.mutate(stockDetail.id);
+                        }
+                      }}
+                      disabled={addToWatchlistMutation.isPending || removeFromWatchlistMutation.isPending}
+                      className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 ${
+                        isInWatchlist
+                          ? 'bg-emerald-500/20 text-emerald-400 hover:bg-red-500/20 hover:text-red-400 border border-emerald-500/50 hover:border-red-500/50'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
+                      }`}
+                      title={isInWatchlist ? 'Click to remove from watchlist' : 'Click to add to watchlist'}
+                    >
+                      {isInWatchlist ? (
+                        <>
+                          <span className="text-lg">✓</span>
+                          <span>Added - Click to Remove</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-lg">☆</span>
+                          <span>Add to Watchlist</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
                 <p className="text-xl text-slate-400">{stockDetail.name}</p>
                 <p className="text-sm text-slate-500 mt-1">
@@ -606,6 +823,16 @@ export default function StockDetailPage() {
             recommendation={stockDetail.latestRecommendation?.recommendationType}
           />
 
+          {/* Quick Analysis Panel */}
+          <QuickAnalysisPanel
+            symbol={stockDetail.symbol}
+            onAnalysisStart={() => setIsAnalyzing(true)}
+            onAnalysisComplete={() => {
+              setIsAnalyzing(false);
+              refetch();
+            }}
+          />
+
           {/* Time Period Selector */}
           <div className="flex items-center justify-between mb-4">
             <div className="flex gap-2">
@@ -624,9 +851,6 @@ export default function StockDetailPage() {
               ))}
             </div>
             <div className="flex gap-2">
-              <Button onClick={handleNewAnalysis} variant="primary" size="sm">
-                🤖 Run AI Analysis
-              </Button>
               <Button onClick={() => refetch()} variant="secondary" size="sm">
                 ↻ Refresh
               </Button>

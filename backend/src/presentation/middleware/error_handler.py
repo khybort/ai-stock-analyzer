@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 import logging
+from src.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -40,37 +41,102 @@ class ValidationError(AppException):
         super().__init__(message, status.HTTP_400_BAD_REQUEST)
 
 
+class RateLimitError(AppException):
+    """Rate limit exceeded exception"""
+    def __init__(self, message: str = "Rate limit exceeded", retry_after: int = None):
+        super().__init__(message, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.retry_after = retry_after
+
+
+class ServiceUnavailableError(AppException):
+    """Service unavailable exception"""
+    def __init__(self, message: str = "Service temporarily unavailable", service: str = None):
+        super().__init__(message, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.service = service
+
+
+class ConflictError(AppException):
+    """Resource conflict exception"""
+    def __init__(self, message: str = "Resource conflict"):
+        super().__init__(message, status.HTTP_409_CONFLICT)
+
+
 async def exception_handler(request: Request, exc: Exception):
-    """Global exception handler"""
+    """Global exception handler with detailed error information"""
     if isinstance(exc, AppException):
+        response_content = {
+            "error": exc.message,
+            "status_code": exc.status_code,
+        }
+        
+        # Add specific fields for certain exception types
+        if isinstance(exc, RateLimitError) and exc.retry_after:
+            response_content["retry_after"] = exc.retry_after
+        
+        if isinstance(exc, ServiceUnavailableError) and exc.service:
+            response_content["service"] = exc.service
+        
         return JSONResponse(
             status_code=exc.status_code,
-            content={
-                "error": exc.message,
-                "status_code": exc.status_code,
-            },
+            content=response_content,
         )
     
-    logger.exception(f"Unhandled exception: {exc}")
+    # Log the exception with context
+    logger.exception(
+        f"Unhandled exception in {request.method} {request.url.path}: {exc}",
+        extra={
+            "path": request.url.path,
+            "method": request.method,
+            "user_id": getattr(request.state, "user_id", None),
+        }
+    )
     
     # Return more detailed error in development/debug mode
     error_message = str(exc) if str(exc) else "Internal server error"
     
-    # Check for common LLM errors
-    if "LLM" in error_message or "Ollama" in error_message or "model" in error_message.lower():
+    # Check for common error patterns and provide helpful hints
+    error_lower = error_message.lower()
+    
+    # LLM/Model errors
+    if any(keyword in error_lower for keyword in ["llm", "ollama", "model", "openai", "anthropic", "gemini"]):
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={
-                "error": error_message,
+                "error": "AI service unavailable",
+                "details": error_message,
                 "status_code": status.HTTP_503_SERVICE_UNAVAILABLE,
                 "hint": "Please configure an LLM API key in Settings, or install a model in Ollama.",
             },
         )
     
+    # Database errors
+    if any(keyword in error_lower for keyword in ["database", "connection", "postgres", "sql"]):
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "error": "Database service unavailable",
+                "details": "Database connection error. Please try again later.",
+                "status_code": status.HTTP_503_SERVICE_UNAVAILABLE,
+            },
+        )
+    
+    # External API errors
+    if any(keyword in error_lower for keyword in ["yahoo", "finance", "api", "timeout", "network"]):
+        return JSONResponse(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            content={
+                "error": "External service unavailable",
+                "details": "Unable to fetch data from external service. Please try again later.",
+                "status_code": status.HTTP_502_BAD_GATEWAY,
+            },
+        )
+    
+    # Generic server error
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={
-            "error": error_message,
+            "error": "Internal server error",
+            "details": error_message if settings.DEBUG else "An unexpected error occurred. Please try again later.",
             "status_code": status.HTTP_500_INTERNAL_SERVER_ERROR,
         },
     )

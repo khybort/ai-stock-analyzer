@@ -29,8 +29,12 @@ class YahooFinanceClient:
     
     def __init__(self):
         self._cache_ttl = 60
-        self._max_retries = 2
+        self._max_retries = 3
         self._retry_delay = 2
+        self._rate_limit_delay = 1  # Delay between requests to avoid rate limiting
+        self._last_request_time = {}  # Track last request time per endpoint
+        self._request_count = {}  # Track request count per minute
+        self._rate_limit_window = 60  # 1 minute window
     
     def _get_headers(self) -> dict:
         return {
@@ -40,27 +44,65 @@ class YahooFinanceClient:
         }
     
     async def _http_get(self, url: str, params: dict = None) -> Optional[dict]:
-        """Make HTTP GET request with retry logic"""
+        """Make HTTP GET request with retry logic and rate limiting"""
+        endpoint = url.split('/')[-1]
+        current_time = datetime.utcnow().timestamp()
+        
+        # Rate limiting: check if we've made too many requests
+        if endpoint in self._last_request_time:
+            time_since_last = current_time - self._last_request_time[endpoint]
+            if time_since_last < self._rate_limit_delay:
+                await asyncio.sleep(self._rate_limit_delay - time_since_last)
+        
+        # Track request count
+        if endpoint not in self._request_count:
+            self._request_count[endpoint] = []
+        
+        # Clean old requests (older than 1 minute)
+        self._request_count[endpoint] = [
+            t for t in self._request_count[endpoint] 
+            if current_time - t < self._rate_limit_window
+        ]
+        
+        # Check if we're hitting rate limits (max 60 requests per minute per endpoint)
+        if len(self._request_count[endpoint]) >= 50:
+            wait_time = self._rate_limit_window - (current_time - self._request_count[endpoint][0])
+            if wait_time > 0:
+                logger.info(f"Rate limit approaching for {endpoint}, waiting {wait_time:.1f}s")
+                await asyncio.sleep(wait_time)
+        
         for attempt in range(self._max_retries):
             try:
                 timeout = aiohttp.ClientTimeout(total=15)
                 async with aiohttp.ClientSession(headers=self._get_headers()) as session:
                     async with session.get(url, params=params, timeout=timeout) as response:
+                        # Track successful request
+                        self._last_request_time[endpoint] = datetime.utcnow().timestamp()
+                        self._request_count[endpoint].append(current_time)
+                        
                         if response.status == 200:
                             return await response.json()
                         elif response.status == 429:
-                            # Rate limited - just return None, don't retry aggressively
-                            logger.info(f"Rate limited on {url.split('/')[-1]}, skipping...")
+                            # Rate limited - wait longer before retry
+                            wait_time = self._retry_delay * (attempt + 2)
+                            logger.warning(f"Rate limited on {endpoint}, waiting {wait_time}s")
+                            await asyncio.sleep(wait_time)
+                            continue
+                        elif response.status == 404:
+                            # Not found - don't retry
+                            logger.debug(f"404 for {url}")
                             return None
                         else:
                             logger.warning(f"HTTP {response.status} for {url}")
             except asyncio.TimeoutError:
-                logger.warning(f"Timeout on attempt {attempt + 1}")
+                logger.warning(f"Timeout on attempt {attempt + 1} for {endpoint}")
+            except aiohttp.ClientError as e:
+                logger.warning(f"Client error on attempt {attempt + 1} for {endpoint}: {e}")
             except Exception as e:
-                logger.warning(f"Error on attempt {attempt + 1}: {e}")
+                logger.warning(f"Error on attempt {attempt + 1} for {endpoint}: {e}")
             
             if attempt < self._max_retries - 1:
-                await asyncio.sleep(self._retry_delay)
+                await asyncio.sleep(self._retry_delay * (attempt + 1))
         
         return None
     

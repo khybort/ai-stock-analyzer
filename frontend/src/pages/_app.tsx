@@ -12,6 +12,7 @@ import { ErrorBoundary } from '@/presentation/components/common/ErrorBoundary';
 import { Toaster } from 'react-hot-toast';
 import { createApolloClient } from '@/infrastructure/graphql/client';
 import { AuthService } from '@/infrastructure/services/AuthService';
+import { useAuthStore } from '@/application/stores/authStore';
 
 // Optimized QueryClient with better defaults
 const queryClient = new QueryClient({
@@ -51,6 +52,12 @@ const PageLoadingIndicator = () => (
 export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();
   const [isPageLoading, setIsPageLoading] = useState(false);
+  const { initialize } = useAuthStore();
+
+  // Initialize auth state on app mount
+  useEffect(() => {
+    initialize();
+  }, [initialize]);
 
   // Handle page loading state
   useEffect(() => {

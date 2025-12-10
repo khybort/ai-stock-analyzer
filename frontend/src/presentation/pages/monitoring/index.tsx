@@ -20,8 +20,7 @@ import ErrorMessage from '@/presentation/components/common/ErrorMessage';
 import { toast } from 'react-hot-toast';
 
 const authService = new AuthService();
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
-const apiClient = new ApiClient(API_BASE_URL, authService);
+const apiClient = new ApiClient(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000', authService);
 const monitoringRepository = new MonitoringRepository(apiClient);
 
 export default function MonitoringPage() {

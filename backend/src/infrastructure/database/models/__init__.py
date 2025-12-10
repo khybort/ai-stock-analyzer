@@ -7,6 +7,7 @@ from .recommendation import RecommendationModel
 from .widget import WidgetModel
 from .user_api_key import UserAPIKeyModel
 from .llm_model import LLMModelModel
+from .watchlist import WatchlistModel
 
 __all__ = [
     "UserModel",
@@ -18,5 +19,6 @@ __all__ = [
     "WidgetModel",
     "UserAPIKeyModel",
     "LLMModelModel",
+    "WatchlistModel",
 ]
 

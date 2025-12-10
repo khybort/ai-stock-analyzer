@@ -22,6 +22,9 @@ class StockModel(Base):
     
     __table_args__ = (
         Index("idx_stock_symbol_exchange", "symbol", "exchange"),
+        Index("idx_stock_sector", "sector"),  # For sector-based filtering
+        Index("idx_stock_industry", "industry"),  # For industry-based filtering
+        Index("idx_stock_sector_industry", "sector", "industry"),  # Composite index for sector+industry queries
     )
     
     def __repr__(self):

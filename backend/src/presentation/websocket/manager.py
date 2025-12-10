@@ -69,12 +69,32 @@ class ConnectionManager:
             self.disconnect(conn)
     
     async def send_stock_update(self, symbol: str, price_data: dict):
-        """Send stock update to all connected users"""
-        await self.broadcast({
-            "type": "stock_update",
+        """Send stock update to all connected users - optimized with error handling"""
+        message = {
+            "type": "price_update",
             "symbol": symbol,
-            "data": price_data,
-        })
+            "data": {
+                "price": price_data.get("price"),
+                "change": price_data.get("change", 0),
+                "change_percent": price_data.get("change_percent", 0),
+                "volume": price_data.get("volume", 0),
+                "timestamp": price_data.get("timestamp"),
+            },
+        }
+        
+        # Use broadcast but with better error handling
+        disconnected = set()
+        for user_id, connections in self.active_connections.items():
+            for connection in connections:
+                try:
+                    await connection.send_json(message)
+                except Exception as e:
+                    logger.warning(f"Error sending stock update to user {user_id}: {e}")
+                    disconnected.add(connection)
+        
+        # Clean up disconnected connections
+        for conn in disconnected:
+            self.disconnect(conn)
     
     async def send_analysis_complete(self, user_id: int, analysis_id: int, result: dict):
         """Send analysis completion to user"""

@@ -22,6 +22,7 @@ class UserAPIKey:
         provider: LLMProvider,
         api_key: str,  # Encrypted
         is_active: bool = True,
+        model_name: Optional[str] = None,
         created_at: Optional[datetime] = None,
         updated_at: Optional[datetime] = None,
     ):
@@ -30,6 +31,7 @@ class UserAPIKey:
         self.provider = provider
         self.api_key = api_key  # Should be encrypted
         self.is_active = is_active
+        self.model_name = model_name
         self.created_at = created_at or datetime.utcnow()
         self.updated_at = updated_at or datetime.utcnow()
     

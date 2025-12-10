@@ -31,7 +31,16 @@ export default function SettingsPage() {
     queryKey: ['api-keys'],
     queryFn: async () => {
       const response = await apiClient.instance.get('/api-keys');
-      return response.data;
+      // Transform snake_case to camelCase
+      return response.data.map((key: any) => ({
+        id: key.id,
+        userId: key.user_id,
+        provider: key.provider,
+        modelName: key.model_name || '',
+        isActive: key.is_active !== undefined ? key.is_active : true, // Default to true if not provided
+        createdAt: key.created_at || new Date().toISOString(),
+        updatedAt: key.updated_at || new Date().toISOString(),
+      }));
     },
   });
 

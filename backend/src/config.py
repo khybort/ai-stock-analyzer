@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     # Loki (Log Aggregation)
     LOKI_URL: Optional[str] = None  # Default: http://loki:3100 (set via env)
     
+    # Portfolio Data Sources (Optional - enhances portfolio data)
+    FMP_API_KEY: Optional[str] = None  # Financial Modeling Prep API key
+    ALPHA_VANTAGE_API_KEY: Optional[str] = None  # Alpha Vantage API key
+    POLYGON_API_KEY: Optional[str] = None  # Polygon.io API key
+    QUANDL_API_KEY: Optional[str] = None  # Quandl/Nasdaq Data Link API key
+    
     class Config:
         env_file = ".env"
         case_sensitive = True

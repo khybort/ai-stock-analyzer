@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
+import logging
 from src.infrastructure.database.base import get_db
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.stock_repository import StockRepository
@@ -19,7 +20,8 @@ from src.application.dtos.analysis import (
 from src.application.dtos.llm import CreateAnalysisWithProviderRequest
 from src.presentation.middleware.auth import get_current_user
 from src.infrastructure.services.llm_rate_limiter import LLMRateLimiter
-from src.domain.entities.user_api_key import LLMProvider
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -30,29 +32,108 @@ async def create_analysis(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Create a new analysis"""
+    """Create a new analysis - supports both stock_id and symbol"""
     user_id = current_user["user_id"]
-    
+
     analysis_repo = AnalysisRepository(db)
     stock_repo = StockRepository(db)
     api_key_repo = UserAPIKeyRepository(db)
     analysis_service = StockAnalysisService(analysis_repo)
-    
+
+    # Resolve stock_id from symbol if needed
+    stock_id = request.stock_id
+    if not stock_id and request.symbol:
+        # Try to find stock by symbol
+        from src.domain.value_objects.symbol import Symbol
+        symbol_obj = Symbol(request.symbol.upper())
+        stock = await stock_repo.get_by_symbol(symbol_obj)
+        if stock:
+            stock_id = stock.id
+        else:
+            # Create stock from Yahoo Finance data
+            from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+            yf_client = YahooFinanceClient()
+            stock_info = await yf_client.get_stock_info(request.symbol.upper())
+            if not stock_info:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Stock '{request.symbol}' not found"
+                )
+            # Create stock entity
+            from src.domain.entities.stock import Stock
+            from src.domain.value_objects.symbol import Symbol
+            
+            symbol_obj = Symbol(request.symbol.upper())
+            new_stock = Stock(
+                id=None,
+                symbol=symbol_obj.value,
+                name=stock_info.get('name', request.symbol.upper()),
+                exchange=stock_info.get('exchange', ''),
+                sector=stock_info.get('sector'),
+                industry=stock_info.get('industry'),
+            )
+            created_stock = await stock_repo.create(new_stock)
+            stock_id = created_stock.id
+
+    if not stock_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Either stock_id or symbol must be provided"
+        )
+
     use_case = AnalyzeStockUseCase(
         analysis_repository=analysis_repo,
         stock_repository=stock_repo,
         analysis_service=analysis_service,
         api_key_repository=api_key_repo,
     )
-    
+
     # Determine provider
     provider = None
+    model_name = request.model_name
+    
     if request.provider:
         provider = LLMProvider(request.provider)
+        # If provider is specified, verify API key exists (unless LOCAL)
+        if provider != LLMProvider.LOCAL:
+            user_key = await api_key_repo.get_by_user_and_provider(user_id, provider)
+            if not user_key:
+                # If no API key found, try to find best available provider
+                logger.warning(f"User {user_id} requested {provider} but no active API key found. Finding best available provider...")
+                provider = None  # Will trigger fallback logic below
     else:
-        # Try to get user's default provider or use local
-        provider = LLMProvider.LOCAL
+        # No provider specified - find best available provider
+        provider = None
     
+    # If provider not determined yet, find best available provider
+    if not provider:
+        # Priority order: GEMINI > OPENAI > ANTHROPIC > LOCAL
+        provider_priority = [
+            LLMProvider.GEMINI,
+            LLMProvider.OPENAI,
+            LLMProvider.ANTHROPIC,
+            LLMProvider.LOCAL,
+        ]
+        
+        for preferred_provider in provider_priority:
+            if preferred_provider == LLMProvider.LOCAL:
+                # LOCAL is always available
+                provider = LLMProvider.LOCAL
+                break
+            else:
+                # Check if user has active API key for this provider
+                user_key = await api_key_repo.get_by_user_and_provider(user_id, preferred_provider)
+                if user_key:
+                    provider = preferred_provider
+                    # Use the model from API key if no model_name specified
+                    if not model_name and user_key.model_name:
+                        model_name = user_key.model_name
+                    break
+        
+        # Fallback to LOCAL if nothing found (shouldn't happen, but safety check)
+        if not provider:
+            provider = LLMProvider.LOCAL
+
     # Rate limit check is done in use case, but we can also check here for early feedback
     if provider:
         try:
@@ -60,16 +141,51 @@ async def create_analysis(
         except HTTPException:
             # Rate limit exceeded, re-raise
             raise
-    
-    analysis = await use_case.create_analysis(
-        stock_id=request.stock_id,
-        user_id=user_id,
-        analysis_type=request.analysis_type,
-        custom_prompt=request.custom_prompt,
-        provider=provider,
-        model_name=request.model_name,
-    )
-    
+
+    try:
+        analysis = await use_case.create_analysis(
+            stock_id=stock_id,
+            user_id=user_id,
+            analysis_type=request.analysis_type,
+            custom_prompt=request.custom_prompt,
+            provider=provider,
+            model_name=model_name,  # Use the determined model_name (may be from API key)
+        )
+    except ValueError as e:
+        error_msg = str(e)
+        if "not found" in error_msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=error_msg
+            )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_msg
+        )
+    except HTTPException:
+        # Re-raise HTTP exceptions (e.g., rate limit)
+        raise
+    except Exception as e:
+        logger.exception(f"Unexpected error creating analysis for user {user_id}, stock {stock_id}")
+        
+        error_msg = str(e)
+        # Provide more specific error messages
+        if "rate limit" in error_msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Rate limit exceeded. Please try again later."
+            )
+        elif "api key" in error_msg.lower() or "authentication" in error_msg.lower():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or missing API key. Please configure your API keys in Settings."
+            )
+        
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to create analysis. Please try again later."
+        )
+
     return AnalysisResponse(
         id=analysis.id,
         stock_id=analysis.stock_id,

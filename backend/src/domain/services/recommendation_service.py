@@ -1,20 +1,22 @@
 """Recommendation domain service"""
-from typing import List
+from typing import List, Optional, Dict, Any
 from decimal import Decimal
 from src.domain.entities.recommendation import Recommendation, RecommendationType
 from src.domain.entities.analysis import Analysis
 
 
 class RecommendationService:
-    """Domain service for recommendation logic"""
+    """Domain service for recommendation logic - Enhanced with technical analysis and risk profile"""
     
     def generate_recommendation(
         self,
         analysis: Analysis,
         current_price: Decimal,
         historical_data: List[Decimal],
+        technical_indicators: Optional[Dict[str, Any]] = None,
+        risk_profile: Optional[Dict[str, Any]] = None,
     ) -> RecommendationType:
-        """Generate recommendation type from analysis"""
+        """Generate recommendation type from analysis with technical indicators and risk profile"""
         if not analysis.is_completed() or not analysis.result:
             return RecommendationType.HOLD
         
@@ -49,11 +51,58 @@ class RecommendationService:
         elif trend == "strong_downtrend":
             score -= Decimal("15.0")
         
-        # Risk adjustment
+        # Technical indicators adjustment
+        if technical_indicators:
+            # RSI (Relative Strength Index)
+            rsi = technical_indicators.get("rsi")
+            if rsi:
+                if rsi < 30:  # Oversold - bullish
+                    score += Decimal("10.0")
+                elif rsi > 70:  # Overbought - bearish
+                    score -= Decimal("10.0")
+                elif 40 <= rsi <= 60:  # Neutral zone
+                    score += Decimal("2.0")
+            
+            # MACD
+            macd_signal = technical_indicators.get("macd_signal")
+            if macd_signal:
+                if macd_signal == "bullish":
+                    score += Decimal("8.0")
+                elif macd_signal == "bearish":
+                    score -= Decimal("8.0")
+            
+            # Bollinger Bands
+            bb_position = technical_indicators.get("bollinger_position")
+            if bb_position:
+                if bb_position == "lower_band":  # Near lower band - potential buy
+                    score += Decimal("7.0")
+                elif bb_position == "upper_band":  # Near upper band - potential sell
+                    score -= Decimal("7.0")
+        
+        # Risk profile adjustment
+        if risk_profile:
+            user_risk_tolerance = risk_profile.get("risk_tolerance", "moderate")
+            stock_risk = risk_level
+            
+            # Match user risk tolerance with stock risk
+            if user_risk_tolerance == "conservative":
+                if stock_risk == "low":
+                    score += Decimal("5.0")
+                elif stock_risk in ["high", "very_high"]:
+                    score -= Decimal("15.0")  # Penalize high-risk stocks for conservative users
+            elif user_risk_tolerance == "aggressive":
+                if stock_risk in ["high", "very_high"]:
+                    score += Decimal("3.0")  # Aggressive users can handle high risk
+                elif stock_risk == "low":
+                    score -= Decimal("2.0")  # Low risk might be too conservative
+        
+        # Risk adjustment (general)
         if risk_level == "low":
             score += Decimal("5.0")
         elif risk_level == "high":
             score -= Decimal("5.0")
+        elif risk_level == "very_high":
+            score -= Decimal("10.0")
         
         # Apply confidence multiplier
         score = score * confidence

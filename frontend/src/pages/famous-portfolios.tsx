@@ -1,7 +1,7 @@
 /**
  * Famous Portfolios Page - Real SEC 13F Data
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import MainLayout from '@/presentation/layouts/MainLayout';
 import { useAuth } from '@/presentation/hooks/useAuth';
@@ -86,15 +86,37 @@ export default function FamousPortfoliosPage() {
     staleTime: 300000, // 5 minutes
   });
 
-  // Search for investors
+  // Search for investors with debouncing
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+  
   const { data: searchResults, isLoading: searchLoading } = useQuery({
-    queryKey: ['investor-search', searchQuery],
+    queryKey: ['investor-search', debouncedSearchQuery],
     queryFn: async () => {
-      if (!searchQuery || searchQuery.length < 2) return [];
-      const response = await apiClient.instance.get(`/portfolios/search?q=${searchQuery}`);
+      if (!debouncedSearchQuery || debouncedSearchQuery.length < 2) return [];
+      const response = await apiClient.instance.get(`/portfolios/search?q=${encodeURIComponent(debouncedSearchQuery)}`);
       return response.data;
     },
-    enabled: searchQuery.length >= 2,
+    enabled: debouncedSearchQuery.length >= 2,
+    staleTime: 60000, // 1 minute
+  });
+  
+  // Fetch portfolio by CIK when search result is selected
+  const [selectedCIK, setSelectedCIK] = useState<string | null>(null);
+  const { data: searchedPortfolio, isLoading: portfolioLoading } = useQuery({
+    queryKey: ['portfolio', selectedCIK],
+    queryFn: async () => {
+      if (!selectedCIK) return null;
+      const response = await apiClient.instance.get(`/portfolios/investor/${selectedCIK}`);
+      return transformPortfolio(response.data);
+    },
+    enabled: !!selectedCIK,
   });
 
   const formatCurrency = (value: number) => {

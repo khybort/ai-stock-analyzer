@@ -50,7 +50,18 @@ up: ## Start all services
 	$(DOCKER_COMPOSE) -f $(DOCKER_COMPOSE_FILE) up -d
 	@echo "$(GREEN)✓ Services started$(RESET)"
 	@echo "$(YELLOW)Waiting for services to be healthy...$(RESET)"
-	@sleep 5
+	@echo "$(YELLOW)Waiting 15 seconds for backend to fully start...$(RESET)"
+	@sleep 15
+	@echo "$(YELLOW)Checking backend health (retrying up to 3 times)...$(RESET)"
+	@for i in 1 2 3; do \
+		if curl -s http://localhost:8000/health > /dev/null 2>&1; then \
+			echo "$(GREEN)✓ Backend is ready$(RESET)"; \
+			break; \
+		else \
+			echo "$(YELLOW)  Attempt $$i/3: Backend not ready yet, waiting 5 more seconds...$(RESET)"; \
+			sleep 5; \
+		fi; \
+	done
 	@make health
 
 up-build: ## Build and start all services
@@ -271,7 +282,7 @@ health: ## Check health of all services
 	@echo "$(GREEN)Checking service health...$(RESET)"
 	@echo ""
 	@echo "$(YELLOW)Backend API:$(RESET)"
-	@curl -s http://localhost:8000/health > /dev/null && echo "$(GREEN)✓ Backend is healthy$(RESET)" || echo "$(RED)✗ Backend is not responding$(RESET)"
+	@curl -s -f http://localhost:8000/health > /dev/null 2>&1 && echo "$(GREEN)✓ Backend is healthy$(RESET)" || echo "$(RED)✗ Backend is not responding$(RESET)"
 	@echo ""
 	@echo "$(YELLOW)Frontend:$(RESET)"
 	@curl -s http://localhost:3000 > /dev/null && echo "$(GREEN)✓ Frontend is healthy$(RESET)" || echo "$(RED)✗ Frontend is not responding$(RESET)"

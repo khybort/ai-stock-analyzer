@@ -64,36 +64,89 @@ class SECEdgarClient:
         """
         Search for companies that file 13F reports
         Returns list of companies with their CIK numbers
+        Enhanced with multiple search strategies
         """
         try:
-            # Use SEC full-text search
-            search_url = f"https://efts.sec.gov/LATEST/search-index?q={query}&dateRange=custom&forms={form_type}"
+            results = []
+            query_lower = query.lower().strip()
             
-            # Alternative: company tickers endpoint
+            if len(query_lower) < 2:
+                return []
+            
+            # Strategy 1: Search company tickers (most comprehensive)
             tickers_url = f"{self.BASE_URL}/files/company_tickers.json"
             data = await self._fetch_json(tickers_url)
             
-            if not data:
-                return []
+            if data:
+                for key, company in data.items():
+                    title = company.get("title", "").lower()
+                    ticker = company.get("ticker", "").lower()
+                    cik_str = str(company.get("cik_str", ""))
+                    
+                    # Multiple matching strategies
+                    if (query_lower in title or 
+                        query_lower in ticker or 
+                        query_lower in cik_str or
+                        any(word in title for word in query_lower.split() if len(word) > 2)):
+                        results.append({
+                            "cik": cik_str,
+                            "ticker": company.get("ticker", ""),
+                            "name": company.get("title", ""),
+                        })
             
-            results = []
-            query_lower = query.lower()
-            
-            for key, company in data.items():
-                title = company.get("title", "").lower()
-                ticker = company.get("ticker", "").lower()
+            # Strategy 2: Search company names (alternative endpoint)
+            try:
+                # Try SEC company names endpoint
+                names_url = f"{self.BASE_URL}/files/company_tickers_exchange.json"
+                names_data = await self._fetch_json(names_url)
                 
-                if query_lower in title or query_lower in ticker:
-                    results.append({
-                        "cik": str(company.get("cik_str", "")),
-                        "ticker": company.get("ticker", ""),
-                        "name": company.get("title", ""),
-                    })
+                if names_data:
+                    for company in names_data.values():
+                        if isinstance(company, dict):
+                            title = company.get("title", "").lower()
+                            ticker = company.get("ticker", "").lower()
+                            cik_str = str(company.get("cik_str", ""))
+                            
+                            if (query_lower in title or 
+                                query_lower in ticker or
+                                any(word in title for word in query_lower.split() if len(word) > 2)):
+                                # Avoid duplicates
+                                if not any(r["cik"] == cik_str for r in results):
+                                    results.append({
+                                        "cik": cik_str,
+                                        "ticker": company.get("ticker", ""),
+                                        "name": company.get("title", ""),
+                                    })
+            except Exception as e:
+                logger.debug(f"Alternative search failed: {e}")
             
-            return results[:20]
+            # Remove duplicates and sort by relevance
+            seen_ciks = set()
+            unique_results = []
+            for r in results:
+                if r["cik"] not in seen_ciks and r["cik"]:
+                    seen_ciks.add(r["cik"])
+                    unique_results.append(r)
+            
+            # Sort by relevance (exact matches first, then partial)
+            def relevance_score(r):
+                name_lower = r["name"].lower()
+                ticker_lower = (r.get("ticker") or "").lower()
+                score = 0
+                if query_lower == name_lower or query_lower == ticker_lower:
+                    score += 100
+                elif name_lower.startswith(query_lower) or ticker_lower.startswith(query_lower):
+                    score += 50
+                elif query_lower in name_lower or query_lower in ticker_lower:
+                    score += 25
+                return score
+            
+            unique_results.sort(key=relevance_score, reverse=True)
+            
+            return unique_results[:50]  # Return more results
             
         except Exception as e:
-            logger.error(f"Company search error: {e}")
+            logger.error(f"Company search error: {e}", exc_info=True)
             return []
     
     async def get_company_filings(self, cik: str) -> Dict[str, Any]:
@@ -454,9 +507,23 @@ class DynamicPortfolioService:
         
         # Calculate portfolio performance
         total_daily_change = 0
+        total_value = 0
+        sector_weights = {}
+        
         for h in holdings:
             if h.get("daily_change_percent") and h.get("weight_percent"):
                 total_daily_change += (h["daily_change_percent"] * h["weight_percent"] / 100)
+            
+            if h.get("value"):
+                total_value += h["value"]
+            
+            # Sector diversification
+            sector = h.get("sector", "Unknown")
+            if sector:
+                sector_weights[sector] = sector_weights.get(sector, 0) + h.get("weight_percent", 0)
+        
+        # Get top sector
+        top_sector = max(sector_weights.items(), key=lambda x: x[1])[0] if sector_weights else None
         
         result = {
             "cik": cik,
@@ -467,6 +534,9 @@ class DynamicPortfolioService:
             "holdings_count": len(holdings),
             "holdings": holdings,
             "daily_return_percent": round(total_daily_change, 2),
+            "total_value": total_value,
+            "top_sector": top_sector,
+            "sector_diversification": sector_weights,
             "filing_date": holdings[0].get("filing_date") if holdings else None,
             "data_source": "SEC EDGAR 13F",
             "last_updated": datetime.utcnow().isoformat(),

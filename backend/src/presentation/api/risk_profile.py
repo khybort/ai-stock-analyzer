@@ -63,6 +63,8 @@ class RiskProfileResponse(BaseModel):
 
 
 class AIAnalysisRequest(BaseModel):
+    force_regenerate: bool = False
+    include_stock_recommendations: bool = True
     """Request AI analysis of risk profile"""
     include_stock_recommendations: bool = True
     include_portfolio_allocation: bool = True
@@ -206,7 +208,7 @@ async def analyze_with_ai(
 ):
     """
     Get AI-powered analysis of your risk profile
-    
+
     Uses your profile data to:
     1. Calculate a risk score
     2. Provide personalized investment advice
@@ -214,46 +216,123 @@ async def analyze_with_ai(
     4. Recommend stocks matching your profile
     """
     user_id = current_user["user_id"]
-    
+
     # Get profile
     result = await db.execute(
         select(RiskProfileModel).where(RiskProfileModel.user_id == user_id)
     )
     profile = result.scalar_one_or_none()
-    
+
     if not profile:
         raise HTTPException(
             status_code=404,
             detail="Risk profile not found. Please create one first."
         )
-    
-    # Build AI prompt
+
+    # Build comprehensive AI prompt that considers ALL profile values
+    financial_situation = ""
+    if profile.annual_income or profile.net_worth:
+        income_str = f"${profile.annual_income:,.0f}" if profile.annual_income else "Not disclosed"
+        worth_str = f"${profile.net_worth:,.0f}" if profile.net_worth else "Not disclosed"
+        liquid_str = f"${profile.liquid_assets:,.0f}" if profile.liquid_assets else "Not disclosed"
+        savings_str = f"${profile.monthly_savings:,.0f}/month" if profile.monthly_savings else "Not disclosed"
+
+        financial_situation = f"""
+FINANCIAL SITUATION (IMPORTANT - affects investment capacity):
+- Annual Income: {income_str}
+- Net Worth: {worth_str}
+- Liquid Assets Available: {liquid_str}
+- Monthly Savings Capacity: {savings_str}
+{"- HIGH EARNER: Can afford more aggressive strategies" if profile.annual_income and profile.annual_income > 200000 else ""}
+{"- LIMITED LIQUIDITY: Should prioritize liquid investments" if profile.liquid_assets and profile.liquid_assets < 50000 else ""}
+"""
+
+    risk_constraints = f"""
+RISK CONSTRAINTS (CRITICAL - must be respected):
+- Maximum Acceptable Loss: {profile.max_loss_tolerance}% of portfolio
+- Volatility Comfort Level: {profile.volatility_comfort}/10 {"(LOW - prefers stable investments)" if profile.volatility_comfort and profile.volatility_comfort <= 3 else "(MODERATE)" if profile.volatility_comfort and profile.volatility_comfort <= 6 else "(HIGH - can handle volatility)"}
+"""
+
+    sector_preferences = ""
+    if profile.preferred_sectors or profile.avoid_sectors:
+        sector_preferences = f"""
+SECTOR PREFERENCES (filter recommendations accordingly):
+- PREFERRED SECTORS: {profile.preferred_sectors or 'No specific preference - include diverse sectors'}
+- SECTORS TO AVOID: {profile.avoid_sectors or 'None - all sectors acceptable'}
+"""
+
+    special_preferences = ""
+    if profile.esg_preference or profile.dividend_preference:
+        special_preferences = f"""
+SPECIAL INVESTMENT PREFERENCES:
+{"- ESG/SUSTAINABLE INVESTING: Yes - prioritize environmentally and socially responsible companies" if profile.esg_preference else ""}
+{"- DIVIDEND INCOME: Yes - include dividend-paying stocks for passive income" if profile.dividend_preference else ""}
+"""
+
+    time_horizon_guidance = {
+        "short": "1-3 years - Focus on capital preservation, low volatility, high liquidity",
+        "medium": "3-7 years - Balanced approach, mix of growth and stability",
+        "long": "7-15 years - Can take more risk for higher returns",
+        "very_long": "15+ years - Maximum growth potential, can weather market cycles"
+    }
+
+    experience_guidance = {
+        "beginner": "NEW INVESTOR: Recommend simple, diversified ETFs and blue-chip stocks. Avoid complex strategies.",
+        "intermediate": "INTERMEDIATE: Can handle individual stocks and sector ETFs. Explain rationale clearly.",
+        "advanced": "ADVANCED: Comfortable with individual stock picking and sector rotation strategies.",
+        "expert": "EXPERT: Can handle sophisticated strategies including options, alternatives, and tactical allocation."
+    }
+
     prompt = f"""
-Analyze this investor's profile and provide personalized recommendations:
+You are a professional financial advisor analyzing an investor's profile to provide PERSONALIZED investment recommendations.
+IMPORTANT: Every recommendation must be tailored to THIS SPECIFIC investor's profile. Do NOT give generic advice.
 
-INVESTOR PROFILE:
-- Risk Tolerance: {profile.risk_tolerance}
-- Investment Goal: {profile.investment_goal}
-- Time Horizon: {profile.time_horizon}
-- Experience Level: {profile.experience_level}
-- Annual Income: ${profile.annual_income or 'Not specified'}
-- Net Worth: ${profile.net_worth or 'Not specified'}
-- Liquid Assets: ${profile.liquid_assets or 'Not specified'}
-- Monthly Savings: ${profile.monthly_savings or 'Not specified'}
-- Maximum Loss Tolerance: {profile.max_loss_tolerance}%
-- Volatility Comfort (1-10): {profile.volatility_comfort}
-- Preferred Sectors: {profile.preferred_sectors or 'No preference'}
-- Sectors to Avoid: {profile.avoid_sectors or 'None'}
-- ESG Preference: {'Yes' if profile.esg_preference else 'No'}
-- Dividend Preference: {'Yes' if profile.dividend_preference else 'No'}
+========== INVESTOR PROFILE ==========
 
-Provide:
-1. A risk score (1-100)
-2. Risk category (Conservative, Moderate, Aggressive)
-3. Personalized investment advice (2-3 paragraphs)
-4. Suggested portfolio allocation (percentages for: bonds, large_cap, mid_cap, small_cap, international, alternatives, cash)
+CORE INVESTMENT PARAMETERS:
+- Risk Tolerance: {profile.risk_tolerance.upper()}
+- Investment Goal: {profile.investment_goal.replace('_', ' ').upper()}
+- Time Horizon: {profile.time_horizon.upper()} - {time_horizon_guidance.get(profile.time_horizon, '')}
+- Experience Level: {profile.experience_level.upper()} - {experience_guidance.get(profile.experience_level, '')}
+{financial_situation}
+{risk_constraints}
+{sector_preferences}
+{special_preferences}
 
-Format as JSON.
+========== ANALYSIS REQUIRED ==========
+
+Based on EXACTLY this profile, provide:
+
+1. RISK SCORE (1-100): Calculate based on:
+   - Risk tolerance setting (primary factor)
+   - Time horizon (longer = higher score allowed)
+   - Experience level (beginners should score lower)
+   - Max loss tolerance (hard limit)
+   - Volatility comfort (adjustment factor)
+
+2. RISK CATEGORY: Conservative / Moderate / Aggressive
+   Based on the calculated risk score
+
+3. PERSONALIZED INVESTMENT ADVICE (3-4 detailed paragraphs):
+   - First paragraph: Summary of their investor profile and what it means
+   - Second paragraph: Specific strategy recommendations based on their goals
+   - Third paragraph: Risk management considering their max loss tolerance and volatility comfort
+   - Fourth paragraph: Actionable next steps based on their experience level
+   {"- Include ESG considerations in recommendations" if profile.esg_preference else ""}
+   {"- Emphasize dividend-paying investments" if profile.dividend_preference else ""}
+   {"- Focus on their preferred sectors: " + profile.preferred_sectors if profile.preferred_sectors else ""}
+
+4. PORTFOLIO ALLOCATION (percentages must sum to 100):
+   Adjust based on their specific risk tolerance, time horizon, and goals:
+   - bonds: X%
+   - large_cap: X%
+   - mid_cap: X%
+   - small_cap: X%
+   - international: X%
+   - alternatives: X%
+   - cash: X%
+
+Respond in JSON format with keys: risk_score, risk_category, recommendation, portfolio_allocation
 """
     
     # Get user's API key for AI
@@ -376,11 +455,60 @@ With a {profile.time_horizon} time horizon, you {'have time to ride out market v
 {'Dividend-paying stocks can provide steady income.' if profile.dividend_preference else ''}
 """
     
-    # Save AI results to profile
-    profile.ai_risk_score = Decimal(str(risk_score))
-    profile.ai_recommendation = ai_recommendation
-    profile.ai_portfolio_suggestion = str(portfolio)
-    await db.commit()
+    # Check if profile has changed since last analysis
+    # Create a hash of profile values to detect changes
+    import hashlib
+    import json
+    profile_hash_data = {
+        "risk_tolerance": profile.risk_tolerance,
+        "investment_goal": profile.investment_goal,
+        "time_horizon": profile.time_horizon,
+        "experience_level": profile.experience_level,
+        "annual_income": str(profile.annual_income) if profile.annual_income else None,
+        "net_worth": str(profile.net_worth) if profile.net_worth else None,
+        "liquid_assets": str(profile.liquid_assets) if profile.liquid_assets else None,
+        "monthly_savings": str(profile.monthly_savings) if profile.monthly_savings else None,
+        "max_loss_tolerance": str(profile.max_loss_tolerance) if profile.max_loss_tolerance else None,
+        "volatility_comfort": profile.volatility_comfort,
+        "preferred_sectors": profile.preferred_sectors,
+        "avoid_sectors": profile.avoid_sectors,
+        "esg_preference": profile.esg_preference,
+        "dividend_preference": profile.dividend_preference,
+    }
+    profile_hash = hashlib.md5(json.dumps(profile_hash_data, sort_keys=True).encode()).hexdigest()
+    
+    # Check if we need to regenerate analysis (profile changed or no existing analysis)
+    should_regenerate = True
+    if profile.ai_risk_score is not None and profile.ai_recommendation:
+        # Check if profile hash changed (stored in ai_portfolio_suggestion as JSON with hash)
+        try:
+            stored_data = json.loads(profile.ai_portfolio_suggestion or "{}")
+            if isinstance(stored_data, dict) and stored_data.get("profile_hash") == profile_hash:
+                should_regenerate = False
+        except:
+            pass
+    
+    # Only regenerate if profile changed or forced
+    if should_regenerate or request.force_regenerate:
+        # Save AI results to profile with hash
+        profile.ai_risk_score = Decimal(str(risk_score))
+        profile.ai_recommendation = ai_recommendation
+        profile.ai_portfolio_suggestion = json.dumps({
+            "portfolio": portfolio,
+            "profile_hash": profile_hash,
+            "generated_at": datetime.utcnow().isoformat()
+        })
+        await db.commit()
+    else:
+        # Use existing analysis
+        try:
+            stored_data = json.loads(profile.ai_portfolio_suggestion or "{}")
+            if isinstance(stored_data, dict) and "portfolio" in stored_data:
+                portfolio = stored_data["portfolio"]
+        except:
+            pass
+        risk_score = float(profile.ai_risk_score) if profile.ai_risk_score else risk_score
+        ai_recommendation = profile.ai_recommendation or ai_recommendation
     
     return AIAnalysisResponse(
         risk_score=risk_score,

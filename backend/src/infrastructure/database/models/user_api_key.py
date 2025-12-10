@@ -14,6 +14,7 @@ class UserAPIKeyModel(Base):
     provider = Column(SQLEnum(LLMProvider), nullable=False)
     api_key = Column(String(500), nullable=False)  # Encrypted
     is_active = Column(Boolean, default=True, nullable=False)
+    model_name = Column(String(100), nullable=True)  # Model name (e.g., gemini-1.5-flash)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
     

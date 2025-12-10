@@ -59,6 +59,7 @@ class UserAPIKeyRepository:
             provider=api_key.provider,
             api_key=encrypted_key,
             is_active=api_key.is_active,
+            model_name=api_key.model_name,
         )
         self._session.add(api_key_model)
         await self._session.commit()
@@ -129,6 +130,8 @@ class UserAPIKeyRepository:
         # Always re-encrypt the key
         model.api_key = self._encrypt(api_key.api_key)
         model.is_active = api_key.is_active
+        if api_key.model_name is not None:
+            model.model_name = api_key.model_name
         
         await self._session.commit()
         await self._session.refresh(model)
@@ -167,6 +170,7 @@ class UserAPIKeyRepository:
             provider=model.provider,
             api_key=decrypted_key,
             is_active=model.is_active,
+            model_name=model.model_name,
             created_at=model.created_at,
             updated_at=model.updated_at,
         )

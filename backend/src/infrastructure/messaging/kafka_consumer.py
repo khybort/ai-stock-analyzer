@@ -134,11 +134,11 @@ class EventHandlers:
             )
             
             try:
-                recommendation = await engine.generate_from_analysis(analysis)
+                recommendation = await engine.generate_from_analysis(analysis, user_id=user_id)
                 if recommendation:
-                    logger.info(f"Generated recommendation {recommendation.id} for stock {analysis.stock_id}")
+                    logger.info(f"Generated recommendation {recommendation.id} for stock {analysis.stock_id} with technical analysis and risk profile")
             except Exception as e:
-                logger.error(f"Error generating recommendation: {e}")
+                logger.error(f"Error generating recommendation: {e}", exc_info=True)
             
             # Notify user via WebSocket
             await manager.send_analysis_complete(

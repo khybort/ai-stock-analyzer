@@ -31,8 +31,9 @@ class APIKeyResponse(BaseModel):
 
 
 class CreateAnalysisWithProviderRequest(BaseModel):
-    """Create analysis with specific provider"""
-    stock_id: int
+    """Create analysis with specific provider - supports both stock_id and symbol"""
+    stock_id: Optional[int] = None
+    symbol: Optional[str] = Field(None, max_length=10, description="Stock symbol (alternative to stock_id)")
     analysis_type: str = Field(..., pattern="^(technical|fundamental|sentiment|comprehensive)$")
     provider: Optional[str] = Field(None, pattern="^(local|openai|anthropic|gemini)$")
     model_name: Optional[str] = None

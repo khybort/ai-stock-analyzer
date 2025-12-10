@@ -7,6 +7,7 @@ from src.infrastructure.database.repositories.recommendation_repository import R
 from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
 from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.infrastructure.database.repositories.stock_repository import StockRepository
+from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
 from src.infrastructure.services.widget_data_service import WidgetDataService
 from src.infrastructure.services.dashboard_realtime_service import DashboardRealtimeService
 from src.infrastructure.services.real_time_stock_service import real_time_stock_service
@@ -33,6 +34,7 @@ async def get_realtime_dashboard(
     schedule_repo = ScheduleRepository(db)
     widget_repo = WidgetRepository(db)
     stock_repo = StockRepository(db)
+    watchlist_repo = WatchlistRepository(db)
     widget_data_service = WidgetDataService(
         stock_repository=stock_repo,
         analysis_repository=analysis_repo,
@@ -46,6 +48,7 @@ async def get_realtime_dashboard(
         widget_repository=widget_repo,
         stock_repository=stock_repo,
         widget_data_service=widget_data_service,
+        watchlist_repository=watchlist_repo,
     )
     
     data = await dashboard_service.get_realtime_dashboard_data(user_id)
@@ -88,6 +91,7 @@ async def realtime_dashboard_stream(websocket: WebSocket, token: str = None):
         from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
         from src.infrastructure.database.repositories.widget_repository import WidgetRepository
         from src.infrastructure.database.repositories.stock_repository import StockRepository
+        from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
         from src.infrastructure.services.widget_data_service import WidgetDataService
         from src.infrastructure.services.dashboard_realtime_service import DashboardRealtimeService
         
@@ -97,6 +101,7 @@ async def realtime_dashboard_stream(websocket: WebSocket, token: str = None):
             schedule_repo = ScheduleRepository(session)
             widget_repo = WidgetRepository(session)
             stock_repo = StockRepository(session)
+            watchlist_repo = WatchlistRepository(session)
             widget_data_service = WidgetDataService(
                 stock_repository=stock_repo,
                 analysis_repository=analysis_repo,
@@ -110,6 +115,7 @@ async def realtime_dashboard_stream(websocket: WebSocket, token: str = None):
                 widget_repository=widget_repo,
                 stock_repository=stock_repo,
                 widget_data_service=widget_data_service,
+                watchlist_repository=watchlist_repo,
             )
             
             # Send initial data

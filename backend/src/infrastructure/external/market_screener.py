@@ -203,6 +203,10 @@ class MarketScreener:
         min_volume: int = None,
         min_market_cap: int = None,
         risk_level: str = None,
+        rsi_min: float = None,
+        rsi_max: float = None,
+        macd_signal: str = None,
+        trend_direction: str = None,
     ) -> List[Dict[str, Any]]:
         """
         Advanced stock discovery with filters
@@ -247,6 +251,72 @@ class MarketScreener:
             if min_market_cap and stock.get('market_cap', 0) < min_market_cap:
                 continue
             filtered.append(stock)
+        
+        # Apply technical indicator filters if provided
+        if rsi_min is not None or rsi_max is not None or macd_signal or trend_direction:
+            from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+            from src.infrastructure.services.technical_analysis import TechnicalAnalysisService
+            
+            yahoo_client = YahooFinanceClient()
+            tech_filtered = []
+            
+            for stock in filtered if filtered else unique_stocks:
+                try:
+                    # Get historical data for technical analysis
+                    symbol = stock.get('symbol')
+                    if not symbol:
+                        continue
+                    
+                    historical = await yahoo_client.get_historical_data(symbol, "3mo", "1d")
+                    if not historical or len(historical) < 20:
+                        continue
+                    
+                    prices = [h["close"] for h in historical if h.get("close")]
+                    if len(prices) < 20:
+                        continue
+                    
+                    # Calculate technical indicators
+                    rsi = TechnicalAnalysisService.calculate_rsi(prices)
+                    macd = TechnicalAnalysisService.calculate_macd(prices)
+                    trend = TechnicalAnalysisService.analyze_trend(prices)
+                    
+                    # Apply RSI filter
+                    if rsi_min is not None and (rsi is None or rsi < rsi_min):
+                        continue
+                    if rsi_max is not None and (rsi is None or rsi > rsi_max):
+                        continue
+                    
+                    # Apply MACD filter
+                    if macd_signal:
+                        if macd_signal == "bullish" and (not macd or macd.get("histogram", 0) <= 0):
+                            continue
+                        elif macd_signal == "bearish" and (not macd or macd.get("histogram", 0) >= 0):
+                            continue
+                    
+                    # Apply trend filter
+                    if trend_direction:
+                        trend_type = trend.get("trend", "neutral")
+                        if trend_direction == "uptrend" and trend_type not in ["uptrend", "strong_uptrend"]:
+                            continue
+                        elif trend_direction == "downtrend" and trend_type not in ["downtrend", "strong_downtrend"]:
+                            continue
+                        elif trend_direction == "neutral" and trend_type != "neutral":
+                            continue
+                    
+                    # Add technical indicators to stock data
+                    stock["rsi"] = rsi
+                    stock["macd"] = macd
+                    stock["trend"] = trend
+                    tech_filtered.append(stock)
+                    
+                    # Rate limiting
+                    await asyncio.sleep(0.1)
+                    
+                except Exception as e:
+                    logger.debug(f"Error calculating technical indicators for {stock.get('symbol')}: {e}")
+                    continue
+            
+            return tech_filtered[:30] if tech_filtered else (filtered if filtered else unique_stocks[:30])
         
         return filtered if filtered else unique_stocks[:30]
     

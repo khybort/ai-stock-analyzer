@@ -19,6 +19,7 @@ interface AuthState {
   register: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  initialize: () => Promise<void>;
   clearError: () => void;
 }
 
@@ -32,7 +33,7 @@ export const useAuthStore = create<AuthState>()(
     (set, get) => ({
       user: null,
       isAuthenticated: false,
-      isLoading: false,
+      isLoading: true, // Start with true to check auth on initialization
       error: null,
 
       login: async (email: string, password: string, rememberMe: boolean = false) => {
@@ -106,9 +107,55 @@ export const useAuthStore = create<AuthState>()(
       refreshUser: async () => {
         try {
           const user = await authRepository.getCurrentUser();
-          set({ user, isAuthenticated: true });
+          set({ user, isAuthenticated: true, isLoading: false });
         } catch (error) {
-          set({ isAuthenticated: false, user: null });
+          // Token invalid or expired - clear auth state
+          const token = await authService.getAccessToken();
+          if (!token) {
+            // No token at all - clear everything
+            set({ isAuthenticated: false, user: null, isLoading: false });
+          } else {
+            // Token exists but invalid - try refresh
+            const refreshToken = await authService.getRefreshToken();
+            if (refreshToken) {
+              try {
+                const newTokens = await authRepository.refreshToken(refreshToken);
+                await authService.storeTokens(newTokens);
+                const user = await authRepository.getCurrentUser();
+                set({ user, isAuthenticated: true, isLoading: false });
+              } catch (refreshError) {
+                // Refresh failed - clear everything
+                await authService.clearTokens();
+                set({ isAuthenticated: false, user: null, isLoading: false });
+              }
+            } else {
+              // No refresh token - clear everything
+              await authService.clearTokens();
+              set({ isAuthenticated: false, user: null, isLoading: false });
+            }
+          }
+        }
+      },
+      
+      // Initialize auth state on store creation
+      initialize: async () => {
+        if (typeof window === 'undefined') {
+          set({ isLoading: false });
+          return;
+        }
+        
+        const token = await authService.getAccessToken();
+        if (token) {
+          // Token exists - verify it's valid by fetching user
+          try {
+            await get().refreshUser();
+          } catch (error) {
+            // Token invalid - already handled in refreshUser
+            set({ isLoading: false });
+          }
+        } else {
+          // No token - not authenticated
+          set({ isLoading: false, isAuthenticated: false, user: null });
         }
       },
 

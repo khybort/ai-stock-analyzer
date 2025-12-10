@@ -60,15 +60,8 @@ class LLMClient:
             
             content = response.choices[0].message.content
             
-            # Try to parse as JSON, fallback to text
-            import json
-            try:
-                return json.loads(content)
-            except json.JSONDecodeError:
-                return {
-                    "analysis": content,
-                    "format": "text",
-                }
+            # Enhanced JSON parsing with fallback
+            return LLMClient._parse_response(content)
         except Exception as e:
             raise Exception(f"OpenAI API error: {str(e)}")
     
@@ -90,15 +83,8 @@ class LLMClient:
             
             content = message.content[0].text
             
-            # Try to parse as JSON, fallback to text
-            import json
-            try:
-                return json.loads(content)
-            except json.JSONDecodeError:
-                return {
-                    "analysis": content,
-                    "format": "text",
-                }
+            # Enhanced JSON parsing with fallback
+            return LLMClient._parse_response(content)
         except Exception as e:
             raise Exception(f"Anthropic API error: {str(e)}")
     
@@ -137,15 +123,113 @@ class LLMClient:
         symbol: str,
         stock_data: Dict[str, Any],
     ) -> str:
-        """Get default user prompt"""
+        """Get optimized default user prompt with more context"""
+        # Build comprehensive stock data string
+        data_parts = []
+        
+        if stock_data.get('price'):
+            data_parts.append(f"Current Price: ${stock_data['price']:.2f}")
+        if stock_data.get('volume'):
+            data_parts.append(f"Volume: {stock_data['volume']:,}")
+        if stock_data.get('sector'):
+            data_parts.append(f"Sector: {stock_data['sector']}")
+        if stock_data.get('industry'):
+            data_parts.append(f"Industry: {stock_data['industry']}")
+        if stock_data.get('market_cap'):
+            data_parts.append(f"Market Cap: ${stock_data['market_cap']:,}")
+        if stock_data.get('pe_ratio'):
+            data_parts.append(f"P/E Ratio: {stock_data['pe_ratio']:.2f}")
+        if stock_data.get('historical_prices'):
+            prices = stock_data['historical_prices']
+            if len(prices) > 0:
+                price_change = ((prices[-1] - prices[0]) / prices[0] * 100) if prices[0] > 0 else 0
+                data_parts.append(f"30-day Price Change: {price_change:.2f}%")
+        if stock_data.get('price_change_30d'):
+            data_parts.append(f"30-day Price Change: {stock_data['price_change_30d']:.2f}%")
+        
+        data_string = "\n".join(data_parts) if data_parts else "Limited data available"
+        
         return f"""
-        Analyze the stock {symbol} with the following data:
-        
-        Current Price: ${stock_data.get('price', 'N/A')}
-        Volume: {stock_data.get('volume', 'N/A')}
-        Market Cap: {stock_data.get('market_cap', 'N/A')}
-        P/E Ratio: {stock_data.get('pe_ratio', 'N/A')}
-        
-        Please provide a detailed {analysis_type} analysis.
+Analyze the stock {symbol} ({stock_data.get('name', symbol)}) with the following data:
+
+{data_string}
+
+Please provide a detailed {analysis_type} analysis in JSON format with the following structure:
+- sentiment: overall market sentiment (very_positive, positive, neutral, negative, very_negative)
+- trend: price trend direction (strong_uptrend, uptrend, neutral, downtrend, strong_downtrend)
+- risk_level: investment risk level (low, medium, high, very_high)
+- confidence: analysis confidence score (0.0 to 1.0)
+- reasoning: detailed explanation of your analysis
+- recommendation: actionable recommendation (strong_buy, buy, hold, sell, strong_sell)
+
+Ensure all fields are included and the response is valid JSON.
+"""
+    
+    @staticmethod
+    def _parse_response(content: str) -> Dict[str, Any]:
         """
+        Enhanced response parsing with multiple strategies:
+        1. Try direct JSON parsing
+        2. Try extracting JSON from markdown code blocks
+        3. Try extracting JSON from text
+        4. Fallback to structured text parsing
+        """
+        import json
+        import re
+        
+        # Strategy 1: Direct JSON parsing
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError:
+            pass
+        
+        # Strategy 2: Extract JSON from markdown code blocks
+        json_block_pattern = r'```(?:json)?\s*(\{.*?\})\s*```'
+        matches = re.findall(json_block_pattern, content, re.DOTALL)
+        if matches:
+            try:
+                return json.loads(matches[0])
+            except json.JSONDecodeError:
+                pass
+        
+        # Strategy 3: Find JSON object in text
+        json_object_pattern = r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}'
+        matches = re.findall(json_object_pattern, content, re.DOTALL)
+        for match in matches:
+            try:
+                parsed = json.loads(match)
+                if isinstance(parsed, dict) and len(parsed) > 0:
+                    return parsed
+            except json.JSONDecodeError:
+                continue
+        
+        # Strategy 4: Structured text parsing
+        result = {
+            "analysis": content,
+            "format": "text",
+        }
+        
+        # Try to extract key information from text
+        sentiment_pattern = r'sentiment[:\s]+(very_positive|positive|neutral|negative|very_negative)'
+        trend_pattern = r'trend[:\s]+(strong_uptrend|uptrend|neutral|downtrend|strong_downtrend)'
+        risk_pattern = r'risk[:\s]+(low|medium|high|very_high)'
+        recommendation_pattern = r'recommendation[:\s]+(strong_buy|buy|hold|sell|strong_sell)'
+        
+        sentiment_match = re.search(sentiment_pattern, content, re.IGNORECASE)
+        if sentiment_match:
+            result["sentiment"] = sentiment_match.group(1).lower()
+        
+        trend_match = re.search(trend_pattern, content, re.IGNORECASE)
+        if trend_match:
+            result["trend"] = trend_match.group(1).lower()
+        
+        risk_match = re.search(risk_pattern, content, re.IGNORECASE)
+        if risk_match:
+            result["risk_level"] = risk_match.group(1).lower()
+        
+        rec_match = re.search(recommendation_pattern, content, re.IGNORECASE)
+        if rec_match:
+            result["recommendation"] = rec_match.group(1).lower()
+        
+        return result
 

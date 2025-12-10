@@ -79,15 +79,11 @@ class LocalLLMClient:
             content = result.get("response", "")
             logger.info(f"Ollama response received, length: {len(content)}")
             
-            # Try to parse as JSON, fallback to text
-            try:
-                return json.loads(content)
-            except json.JSONDecodeError:
-                return {
-                    "analysis": content,
-                    "format": "text",
-                    "model": self.model_name,
-                }
+            # Enhanced JSON parsing with fallback
+            from src.infrastructure.external.llm_client import LLMClient
+            result = LLMClient._parse_response(content)
+            result["model"] = self.model_name
+            return result
         except httpx.ConnectError as e:
             logger.error(f"Cannot connect to Ollama: {e}")
             raise Exception(

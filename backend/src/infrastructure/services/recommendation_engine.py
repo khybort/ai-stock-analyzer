@@ -27,8 +27,9 @@ class RecommendationEngine:
     async def generate_from_analysis(
         self,
         analysis: Analysis,
+        user_id: Optional[int] = None,
     ) -> Optional[Recommendation]:
-        """Generate recommendation from completed analysis"""
+        """Generate recommendation from completed analysis with technical indicators and risk profile"""
         if not analysis.is_completed() or not analysis.result:
             return None
         
@@ -51,13 +52,75 @@ class RecommendationEngine:
             time_range,
         )
         
-        price_history = [p.price for p in historical_prices[-10:]]  # Last 10 prices
+        price_history = [float(p.price) for p in historical_prices[-30:]]  # Last 30 prices for better analysis
         
-        # Generate recommendation type
+        # Calculate technical indicators
+        technical_indicators = None
+        if len(price_history) >= 14:  # Need at least 14 data points for RSI
+            try:
+                from src.infrastructure.services.technical_analysis import TechnicalAnalysisService
+                tech_service = TechnicalAnalysisService()
+                
+                # Calculate RSI
+                rsi = tech_service.calculate_rsi(price_history, period=14)
+                
+                # Calculate MACD
+                macd_data = tech_service.calculate_macd(price_history)
+                macd_signal = None
+                if macd_data and len(macd_data) > 0:
+                    last_macd = macd_data[-1]
+                    if last_macd.get("macd", 0) > last_macd.get("signal", 0):
+                        macd_signal = "bullish"
+                    elif last_macd.get("macd", 0) < last_macd.get("signal", 0):
+                        macd_signal = "bearish"
+                
+                # Calculate Bollinger Bands
+                bb_data = tech_service.calculate_bollinger_bands(price_history, period=20)
+                bb_position = None
+                if bb_data and len(bb_data) > 0:
+                    last_bb = bb_data[-1]
+                    current_price = float(latest_price.price)
+                    if current_price <= last_bb.get("lower_band", 0):
+                        bb_position = "lower_band"
+                    elif current_price >= last_bb.get("upper_band", 0):
+                        bb_position = "upper_band"
+                    else:
+                        bb_position = "middle"
+                
+                technical_indicators = {
+                    "rsi": rsi[-1] if rsi else None,
+                    "macd_signal": macd_signal,
+                    "bollinger_position": bb_position,
+                }
+            except Exception as e:
+                logger.warning(f"Error calculating technical indicators: {e}")
+        
+        # Get user risk profile if user_id provided
+        risk_profile = None
+        if user_id:
+            try:
+                from src.infrastructure.database.repositories.risk_profile_repository import RiskProfileRepository
+                from src.infrastructure.database.base import AsyncSessionLocal
+                
+                async with AsyncSessionLocal() as session:
+                    risk_repo = RiskProfileRepository(session)
+                    profile = await risk_repo.get_by_user_id(user_id)
+                    if profile:
+                        risk_profile = {
+                            "risk_tolerance": profile.risk_tolerance.value if profile.risk_tolerance else "moderate",
+                            "investment_horizon": profile.investment_horizon.value if profile.investment_horizon else "medium",
+                            "income_level": profile.income_level.value if profile.income_level else "medium",
+                        }
+            except Exception as e:
+                logger.debug(f"Error fetching risk profile for user {user_id}: {e}")
+        
+        # Generate recommendation type with technical indicators and risk profile
         recommendation_type = self._recommendation_service.generate_recommendation(
             analysis=analysis,
             current_price=latest_price.price,
-            historical_data=price_history,
+            historical_data=[Decimal(str(p)) for p in price_history],
+            technical_indicators=technical_indicators,
+            risk_profile=risk_profile,
         )
         
         # Calculate score

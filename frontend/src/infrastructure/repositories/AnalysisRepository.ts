@@ -63,13 +63,28 @@ export class AnalysisRepository implements IAnalysisRepository {
 
   async create(data: CreateAnalysisRequest): Promise<Analysis> {
     // Convert camelCase request to snake_case for backend
-    const requestBody = {
-      stock_id: data.stockId,
+    // Support both stock_id and symbol
+    const requestBody: any = {
       analysis_type: data.analysisType,
-      custom_prompt: data.customPrompt,
-      provider: data.provider,
-      model_name: data.modelName,
     };
+    
+    if (data.stockId) {
+      requestBody.stock_id = data.stockId;
+    }
+    if (data.symbol) {
+      requestBody.symbol = data.symbol.toUpperCase();
+    }
+    
+    if (data.customPrompt) {
+      requestBody.custom_prompt = data.customPrompt;
+    }
+    if (data.provider) {
+      requestBody.provider = data.provider;
+    }
+    if (data.modelName) {
+      requestBody.model_name = data.modelName;
+    }
+    
     const response = await this.apiClient.instance.post('/analysis', requestBody);
     return transformAnalysis(response.data);
   }

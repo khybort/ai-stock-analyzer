@@ -2,7 +2,7 @@
  * Dashboard Page - Modern Trading Platform
  * Portfolio overview, signals, and quick actions
  */
-import { useEffect, memo } from 'react';
+import { useEffect, memo, useState } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -11,12 +11,18 @@ import { useAuthStore } from '@/application/stores/authStore';
 import { DashboardRepository, DashboardSummary, DashboardStats } from '@/infrastructure/repositories/DashboardRepository';
 import { ApiClient } from '@/infrastructure/clients/ApiClient';
 import { AuthService } from '@/infrastructure/services/AuthService';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { WebSocketClient } from '@/infrastructure/clients/WebSocketClient';
 import { Skeleton } from '@/presentation/components/common/Skeleton';
 
 const authService = new AuthService();
 const apiClient = new ApiClient(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000', authService);
 const dashboardRepository = new DashboardRepository(apiClient);
+
+// Utility function for currency formatting
+const formatCurrency = (value: number) => {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value);
+};
 
 // Portfolio Summary interface
 interface PortfolioSummary {
@@ -24,7 +30,21 @@ interface PortfolioSummary {
   cashBalance: number;
   dailyPnl: number;
   dailyPnlPercent: number;
+  weeklyPnl?: number;
+  weeklyPnlPercent?: number;
+  monthlyPnl?: number;
+  monthlyPnlPercent?: number;
+  quarterlyPnl?: number;
+  quarterlyPnlPercent?: number;
+  totalPnl?: number;
+  totalPnlPercent?: number;
   positionsCount: number;
+  winningPositions?: number;
+  losingPositions?: number;
+  bestPerformer?: string;
+  worstPerformer?: string;
+  bestPerformerPnlPercent?: number | null;
+  worstPerformerPnlPercent?: number | null;
 }
 
 // Signal interface
@@ -36,9 +56,86 @@ interface Signal {
   confidence: number;
 }
 
+// P&L Card with Period Filter
+const PnlCard = memo(({ portfolio, portfolioLoading }: { portfolio?: PortfolioSummary; portfolioLoading: boolean }) => {
+  const [selectedPeriod, setSelectedPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'quarterly'>('daily');
+
+  const getPnlData = () => {
+    switch (selectedPeriod) {
+      case 'daily':
+        return {
+          label: "Today's P&L",
+          pnl: portfolio?.dailyPnl || 0,
+          pnlPercent: portfolio?.dailyPnlPercent || 0,
+        };
+      case 'weekly':
+        return {
+          label: "This Week's P&L",
+          pnl: portfolio?.weeklyPnl || 0,
+          pnlPercent: portfolio?.weeklyPnlPercent || 0,
+        };
+      case 'monthly':
+        return {
+          label: "This Month's P&L",
+          pnl: portfolio?.monthlyPnl || 0,
+          pnlPercent: portfolio?.monthlyPnlPercent || 0,
+        };
+      case 'quarterly':
+        return {
+          label: "3-Month P&L",
+          pnl: portfolio?.quarterlyPnl || 0,
+          pnlPercent: portfolio?.quarterlyPnlPercent || 0,
+        };
+    }
+  };
+
+  const pnlData = getPnlData();
+
+  return (
+    <div className="bg-slate-800/50 rounded-xl p-6 border border-slate-700/50">
+      {portfolioLoading ? (
+        <Skeleton className="h-16 w-full bg-slate-700" />
+      ) : (
+        <>
+          <div className="flex items-center justify-between mb-4">
+            <p className="text-slate-400 text-sm">{pnlData.label}</p>
+            <div className="flex gap-1 bg-slate-900/50 rounded-lg p-1">
+              {(['daily', 'weekly', 'monthly', 'quarterly'] as const).map((period) => (
+                <button
+                  key={period}
+                  onClick={() => setSelectedPeriod(period)}
+                  className={`px-2 py-1 text-xs font-medium rounded transition-colors ${
+                    selectedPeriod === period
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {period === 'daily' ? '1D' : period === 'weekly' ? '1W' : period === 'monthly' ? '1M' : '3M'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className={`text-3xl font-bold font-mono mt-2 ${
+            pnlData.pnl >= 0 ? 'text-emerald-400' : 'text-red-400'
+          }`}>
+            {pnlData.pnl >= 0 ? '+' : ''}{formatCurrency(pnlData.pnl)}
+          </p>
+          <p className={`text-sm mt-1 ${
+            pnlData.pnlPercent >= 0 ? 'text-emerald-400' : 'text-red-400'
+          }`}>
+            ({pnlData.pnlPercent >= 0 ? '+' : ''}{pnlData.pnlPercent.toFixed(2)}%)
+          </p>
+        </>
+      )}
+    </div>
+  );
+});
+PnlCard.displayName = 'PnlCard';
+
 export default function DashboardPage() {
   const router = useRouter();
   const { isAuthenticated, refreshUser, user } = useAuthStore();
+  const queryClient = useQueryClient();
 
   // Fetch dashboard summary
   const { data: dashboardSummary, isLoading: summaryLoading } = useQuery<DashboardSummary>({
@@ -48,7 +145,7 @@ export default function DashboardPage() {
     staleTime: 30000,
   });
 
-  // Fetch portfolio summary
+  // Fetch portfolio summary with real-time updates
   const { data: portfolio, isLoading: portfolioLoading } = useQuery<PortfolioSummary>({
     queryKey: ['portfolio', 'summary'],
     queryFn: async () => {
@@ -58,30 +155,91 @@ export default function DashboardPage() {
         cashBalance: parseFloat(response.data.cash_balance),
         dailyPnl: parseFloat(response.data.daily_pnl),
         dailyPnlPercent: parseFloat(response.data.daily_pnl_percent),
+        weeklyPnl: parseFloat(response.data.weekly_pnl || '0'),
+        weeklyPnlPercent: parseFloat(response.data.weekly_pnl_percent || '0'),
+        monthlyPnl: parseFloat(response.data.monthly_pnl || '0'),
+        monthlyPnlPercent: parseFloat(response.data.monthly_pnl_percent || '0'),
+        quarterlyPnl: parseFloat(response.data.quarterly_pnl || '0'),
+        quarterlyPnlPercent: parseFloat(response.data.quarterly_pnl_percent || '0'),
+        totalPnl: parseFloat(response.data.total_pnl || '0'),
+        totalPnlPercent: parseFloat(response.data.total_pnl_percent || '0'),
         positionsCount: response.data.positions_count,
+        winningPositions: response.data.winning_positions || 0,
+        losingPositions: response.data.losing_positions || 0,
+        bestPerformer: response.data.best_performer,
+        worstPerformer: response.data.worst_performer,
+        bestPerformerPnlPercent: response.data.best_performer_pnl_percent ? parseFloat(response.data.best_performer_pnl_percent) : null,
+        worstPerformerPnlPercent: response.data.worst_performer_pnl_percent ? parseFloat(response.data.worst_performer_pnl_percent) : null,
       };
     },
     enabled: !!user?.id,
-    staleTime: 30000,
+    staleTime: 10000, // 10 seconds for more frequent updates
+    refetchInterval: 30000, // Auto-refresh every 30 seconds
   });
 
-  // Fetch urgent signals
+  // Fetch urgent signals with real-time updates
   const { data: signals, isLoading: signalsLoading } = useQuery<Signal[]>({
     queryKey: ['signals', 'urgent'],
     queryFn: async () => {
       const response = await apiClient.instance.get('/portfolios/signals?limit=5');
-      return response.data.strong_signals.map((s: any) => ({
-        id: s.id,
-        stockSymbol: s.stock_symbol,
-        signalType: s.signal_type,
-        strength: s.strength,
-        confidence: parseFloat(s.confidence),
-      }));
+      const allSignals = [
+        ...(response.data.strong_signals || []).map((s: any) => ({
+          id: s.id,
+          stockSymbol: s.stock_symbol,
+          signalType: s.signal_type,
+          strength: s.strength,
+          confidence: parseFloat(s.confidence),
+        })),
+        ...(response.data.recent_signals || []).slice(0, 3).map((s: any) => ({
+          id: s.id,
+          stockSymbol: s.stock_symbol,
+          signalType: s.signal_type,
+          strength: s.strength,
+          confidence: parseFloat(s.confidence),
+        })),
+      ];
+      // Remove duplicates
+      const unique = allSignals.filter((s, i, self) => 
+        i === self.findIndex(t => t.stockSymbol === s.stockSymbol)
+      );
+      return unique.slice(0, 5);
     },
     enabled: !!user?.id,
-    staleTime: 60000,
+    staleTime: 30000, // 30 seconds
+    refetchInterval: 60000, // Auto-refresh every minute
   });
 
+  // WebSocket for real-time portfolio updates
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) return;
+
+    const wsUrl = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8000';
+    const client = new WebSocketClient(wsUrl, authService);
+
+    client.connect()
+      .then(() => {
+        // Listen for portfolio updates
+        client.on('price_update', (data: any) => {
+          // Trigger refetch of portfolio data
+          if (portfolio) {
+            // Optimistically update if needed
+            queryClient.invalidateQueries(['portfolio', 'summary']);
+          }
+        });
+
+        client.on('analysis_update', () => {
+          queryClient.invalidateQueries(['signals', 'urgent']);
+        });
+      })
+      .catch((error) => {
+        console.error('Dashboard WebSocket connection failed:', error);
+      });
+
+    return () => {
+      client.disconnect();
+    };
+  }, [isAuthenticated, user?.id, portfolio, queryClient, authService]);
+  
   useEffect(() => {
     if (!isAuthenticated) {
       router.push('/login');
@@ -93,10 +251,6 @@ export default function DashboardPage() {
   if (!isAuthenticated) {
     return null;
   }
-
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value);
-  };
 
   const getSignalColor = (type: string) => {
     if (type === 'strong_buy' || type === 'buy') return 'text-emerald-400 bg-emerald-500/20';
@@ -128,30 +282,19 @@ export default function DashboardPage() {
                   <p className="text-3xl font-bold text-white font-mono mt-2">
                     {formatCurrency(portfolio?.totalValue || 0)}
                   </p>
+                  {portfolio?.totalPnlPercent !== undefined && (
+                    <p className={`text-sm mt-1 ${
+                      (portfolio.totalPnlPercent || 0) >= 0 ? 'text-emerald-200' : 'text-red-200'
+                    }`}>
+                      Total: {(portfolio.totalPnlPercent || 0) >= 0 ? '+' : ''}{(portfolio.totalPnlPercent || 0).toFixed(2)}%
+                    </p>
+                  )}
                 </>
               )}
             </div>
 
-            {/* Daily P&L */}
-            <div className="bg-slate-800/50 rounded-xl p-6 border border-slate-700/50">
-              {portfolioLoading ? (
-                <Skeleton className="h-16 w-full bg-slate-700" />
-              ) : (
-                <>
-                  <p className="text-slate-400 text-sm">Today's P&L</p>
-                  <p className={`text-3xl font-bold font-mono mt-2 ${
-                    (portfolio?.dailyPnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'
-                  }`}>
-                    {(portfolio?.dailyPnl || 0) >= 0 ? '+' : ''}{formatCurrency(portfolio?.dailyPnl || 0)}
-                  </p>
-                  <p className={`text-sm mt-1 ${
-                    (portfolio?.dailyPnlPercent || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'
-                  }`}>
-                    ({(portfolio?.dailyPnlPercent || 0) >= 0 ? '+' : ''}{(portfolio?.dailyPnlPercent || 0).toFixed(2)}%)
-                  </p>
-                </>
-              )}
-            </div>
+            {/* P&L with Period Filter */}
+            <PnlCard portfolio={portfolio} portfolioLoading={portfolioLoading} />
 
             {/* Cash Balance */}
             <div className="bg-slate-800/50 rounded-xl p-6 border border-slate-700/50">
@@ -163,20 +306,47 @@ export default function DashboardPage() {
                   <p className="text-3xl font-bold text-white font-mono mt-2">
                     {formatCurrency(portfolio?.cashBalance || 0)}
                   </p>
+                  {portfolio?.positionsCount !== undefined && portfolio.positionsCount > 0 && (
+                    <p className="text-xs text-slate-500 mt-1">
+                      {portfolio.positionsCount} position{portfolio.positionsCount !== 1 ? 's' : ''}
+                    </p>
+                  )}
                 </>
               )}
             </div>
 
-            {/* Positions */}
+            {/* Win/Loss Ratio */}
             <div className="bg-slate-800/50 rounded-xl p-6 border border-slate-700/50">
               {portfolioLoading ? (
                 <Skeleton className="h-16 w-full bg-slate-700" />
               ) : (
                 <>
-                  <p className="text-slate-400 text-sm">Open Positions</p>
-                  <p className="text-3xl font-bold text-white mt-2">
-                    {portfolio?.positionsCount || 0}
-                  </p>
+                  <p className="text-slate-400 text-sm">Win/Loss Ratio</p>
+                  <div className="flex items-center gap-4 mt-2">
+                    <div className="flex-1">
+                      <p className="text-2xl font-bold text-emerald-400">
+                        {portfolio?.winningPositions || 0}
+                      </p>
+                      <p className="text-xs text-slate-500">Winning</p>
+                    </div>
+                    <div className="w-px h-8 bg-slate-700" />
+                    <div className="flex-1">
+                      <p className="text-2xl font-bold text-red-400">
+                        {portfolio?.losingPositions || 0}
+                      </p>
+                      <p className="text-xs text-slate-500">Losing</p>
+                    </div>
+                  </div>
+                  {portfolio?.bestPerformer && (
+                    <p className="text-xs text-emerald-400 mt-2 truncate">
+                      🏆 Best: {portfolio.bestPerformer} {portfolio.bestPerformerPnlPercent !== null && portfolio.bestPerformerPnlPercent !== undefined ? `(${(portfolio.bestPerformerPnlPercent || 0) >= 0 ? '+' : ''}${(portfolio.bestPerformerPnlPercent || 0).toFixed(1)}%)` : ''}
+                    </p>
+                  )}
+                  {portfolio?.worstPerformer && (
+                    <p className="text-xs text-red-400 truncate">
+                      📉 Worst: {portfolio.worstPerformer} {portfolio.worstPerformerPnlPercent !== null && portfolio.worstPerformerPnlPercent !== undefined ? `(${(portfolio.worstPerformerPnlPercent || 0).toFixed(1)}%)` : ''}
+                    </p>
+                  )}
                 </>
               )}
             </div>

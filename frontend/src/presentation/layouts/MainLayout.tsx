@@ -43,6 +43,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
   const navItems = [
     { href: '/dashboard', label: '📊 Dashboard', icon: '📊' },
     { href: '/stocks', label: '📈 Stocks', icon: '📈' },
+    { href: '/watchlist', label: '⭐ Watchlist', icon: '⭐' },
     { href: '/signals', label: '🚨 Signals', icon: '🚨' },
     { href: '/wallet', label: '💰 Wallet', icon: '💰' },
     { href: '/famous-portfolios', label: '👑 Portfolios', icon: '👑' },

@@ -1,4 +1,5 @@
 """User API key management endpoints"""
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.infrastructure.database.base import get_db
@@ -10,8 +11,20 @@ from src.application.dtos.llm import (
     APIKeyResponse,
 )
 from src.presentation.middleware.auth import get_current_user
+from src.infrastructure.external.gemini_client import GeminiClient
+from pydantic import BaseModel
 
 router = APIRouter()
+
+
+class GeminiModelInfo(BaseModel):
+    """Gemini model information"""
+    name: str
+    display_name: str
+    description: str
+    supported_methods: list[str]
+    input_token_limit: Optional[int] = None
+    output_token_limit: Optional[int] = None
 
 
 @router.post("/api-keys", response_model=APIKeyResponse, status_code=status.HTTP_201_CREATED)
@@ -39,12 +52,27 @@ async def create_api_key(
     # For local provider, no API key needed
     api_key_value = request.api_key if request.provider != "local" else "local"
     
+    # For Gemini, if no model_name provided, fetch available models and use default
+    model_name = request.model_name
+    if request.provider == "gemini" and not model_name:
+        try:
+            # Try to get available models to set a default
+            models = GeminiClient.list_available_models(api_key_value)
+            if models:
+                # Use flash as default (fastest)
+                flash_model = next((m for m in models if "flash" in m["name"].lower()), None)
+                model_name = flash_model["name"] if flash_model else models[0]["name"]
+        except:
+            # Fallback to default
+            model_name = "gemini-1.5-flash"
+    
     api_key = UserAPIKey(
         id=None,
         user_id=user_id,
         provider=LLMProvider(request.provider),
         api_key=api_key_value,
         is_active=True,
+        model_name=model_name,
     )
     
     created = await repo.create(api_key)
@@ -54,7 +82,7 @@ async def create_api_key(
         user_id=created.user_id,
         provider=created.provider.value,
         is_active=created.is_active,
-        model_name=request.model_name,
+        model_name=created.model_name,
     )
 
 
@@ -75,6 +103,7 @@ async def get_user_api_keys(
             user_id=key.user_id,
             provider=key.provider.value,
             is_active=key.is_active,
+            model_name=key.model_name,
         )
         for key in keys
     ]
@@ -113,6 +142,9 @@ async def update_api_key(
         else:
             api_key.deactivate()
     
+    if request.model_name is not None:
+        api_key.model_name = request.model_name
+    
     updated = await repo.update(api_key)
     
     return APIKeyResponse(
@@ -120,6 +152,7 @@ async def update_api_key(
         user_id=updated.user_id,
         provider=updated.provider.value,
         is_active=updated.is_active,
+        model_name=updated.model_name,
     )
 
 
@@ -147,4 +180,41 @@ async def delete_api_key(
         )
     
     await repo.delete(key_id)
+
+
+@router.get("/api-keys/gemini/models", response_model=list[GeminiModelInfo])
+async def get_gemini_models(
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Get available Gemini models dynamically from Google API
+    
+    Requires a valid Gemini API key to be configured.
+    Returns list of all available models that support generateContent.
+    """
+    user_id = current_user["user_id"]
+    repo = UserAPIKeyRepository(db)
+    
+    # Get user's Gemini API key
+    gemini_key = await repo.get_by_user_and_provider(
+        user_id=user_id,
+        provider=LLMProvider.GEMINI,
+    )
+    
+    if not gemini_key:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Gemini API key not found. Please add a Gemini API key first.",
+        )
+    
+    try:
+        # Decrypt API key (repository handles this)
+        models = GeminiClient.list_available_models(gemini_key.api_key)
+        return [GeminiModelInfo(**model) for model in models]
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to fetch Gemini models: {str(e)}",
+        )
 

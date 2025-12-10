@@ -1,10 +1,11 @@
 """
 Wallet & Trading API endpoints
 Paper trading with virtual money
+Weekly deposit limits for users, unlimited for admins
 """
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from decimal import Decimal
 from datetime import datetime, timedelta
 from typing import Optional, List
@@ -16,11 +17,40 @@ from src.infrastructure.database.models.wallet import (
     WalletModel, TransactionModel, PositionModel, PortfolioSnapshotModel
 )
 from src.infrastructure.database.models.stock import StockModel
+from src.infrastructure.database.models.user import UserModel
 from src.domain.entities.wallet import TransactionType, TransactionStatus
+from src.domain.entities.user import UserRole
 from src.infrastructure.external.yahoo_finance import YahooFinanceClient
 from sqlalchemy import select, func, and_
 
 router = APIRouter(prefix="/wallet", tags=["Wallet & Trading"])
+
+# Constants
+WEEKLY_DEPOSIT_LIMIT = Decimal("10000.00")  # $10,000 weekly limit for regular users
+
+
+# Helper function to check if user is admin
+async def is_user_admin(db: AsyncSession, user_id: int) -> bool:
+    result = await db.execute(select(UserModel).where(UserModel.id == user_id))
+    user = result.scalar_one_or_none()
+    return user and user.role == UserRole.ADMIN
+
+
+# Helper function to get weekly deposit amount
+async def get_weekly_deposits(db: AsyncSession, user_id: int) -> Decimal:
+    """Get total deposits in the last 7 days"""
+    week_ago = datetime.utcnow() - timedelta(days=7)
+    result = await db.execute(
+        select(func.coalesce(func.sum(TransactionModel.amount), 0))
+        .where(
+            and_(
+                TransactionModel.user_id == user_id,
+                TransactionModel.transaction_type == TransactionType.DEPOSIT,
+                TransactionModel.created_at >= week_ago
+            )
+        )
+    )
+    return Decimal(str(result.scalar() or 0))
 
 
 # Request/Response Models
@@ -33,6 +63,15 @@ class TradeRequest(BaseModel):
     shares: Decimal = Field(..., gt=0)
     order_type: str = Field(default="market", pattern="^(market|limit)$")
     limit_price: Optional[Decimal] = None
+    
+    @field_validator('shares', mode='before')
+    @classmethod
+    def parse_shares(cls, v):
+        if isinstance(v, (int, float)):
+            return Decimal(str(v))
+        if isinstance(v, str):
+            return Decimal(v)
+        return v
 
 
 class WalletResponse(BaseModel):
@@ -41,6 +80,9 @@ class WalletResponse(BaseModel):
     total_deposited: Decimal
     total_withdrawn: Decimal
     created_at: datetime
+    weekly_deposit_used: Optional[Decimal] = None
+    weekly_deposit_remaining: Optional[Decimal] = None
+    is_admin: bool = False
 
 
 class TransactionResponse(BaseModel):
@@ -78,9 +120,17 @@ class PortfolioSummaryResponse(BaseModel):
     daily_pnl_percent: Decimal
     weekly_pnl: Decimal
     weekly_pnl_percent: Decimal
+    monthly_pnl: Optional[Decimal] = None
+    monthly_pnl_percent: Optional[Decimal] = None
+    quarterly_pnl: Optional[Decimal] = None
+    quarterly_pnl_percent: Optional[Decimal] = None
     positions_count: int
     winning_positions: int
     losing_positions: int
+    best_performer: Optional[str] = None
+    worst_performer: Optional[str] = None
+    best_performer_pnl_percent: Optional[Decimal] = None
+    worst_performer_pnl_percent: Optional[Decimal] = None
 
 
 class TradeResponse(BaseModel):
@@ -118,14 +168,29 @@ async def get_wallet(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Get user's wallet"""
-    wallet = await get_or_create_wallet(db, current_user["user_id"])
+    """Get user's wallet with weekly deposit info"""
+    user_id = current_user["user_id"]
+    wallet = await get_or_create_wallet(db, user_id)
+
+    # Check if admin
+    admin = await is_user_admin(db, user_id)
+
+    # Get weekly deposit info (not for admins)
+    weekly_used = Decimal("0")
+    weekly_remaining = None
+    if not admin:
+        weekly_used = await get_weekly_deposits(db, user_id)
+        weekly_remaining = max(Decimal("0"), WEEKLY_DEPOSIT_LIMIT - weekly_used)
+
     return WalletResponse(
         id=wallet.id,
         balance=wallet.balance,
         total_deposited=wallet.total_deposited,
         total_withdrawn=wallet.total_withdrawn,
-        created_at=wallet.created_at
+        created_at=wallet.created_at,
+        weekly_deposit_used=weekly_used,
+        weekly_deposit_remaining=weekly_remaining,
+        is_admin=admin
     )
 
 
@@ -135,17 +200,32 @@ async def deposit(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Deposit virtual money into wallet"""
-    wallet = await get_or_create_wallet(db, current_user["user_id"])
-    
+    """Deposit virtual money into wallet (weekly limit: $10k for users, unlimited for admins)"""
+    user_id = current_user["user_id"]
+    wallet = await get_or_create_wallet(db, user_id)
+
+    # Check if admin
+    admin = await is_user_admin(db, user_id)
+
+    # Enforce weekly limit for non-admins
+    if not admin:
+        weekly_used = await get_weekly_deposits(db, user_id)
+        weekly_remaining = WEEKLY_DEPOSIT_LIMIT - weekly_used
+
+        if request.amount > weekly_remaining:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Weekly deposit limit exceeded. You can deposit up to ${weekly_remaining:.2f} this week (limit: ${WEEKLY_DEPOSIT_LIMIT})"
+            )
+
     # Update wallet
     wallet.balance += request.amount
     wallet.total_deposited += request.amount
-    
+
     # Create transaction
     transaction = TransactionModel(
         wallet_id=wallet.id,
-        user_id=current_user["user_id"],
+        user_id=user_id,
         transaction_type=TransactionType.DEPOSIT,
         amount=request.amount,
         status=TransactionStatus.COMPLETED,
@@ -153,16 +233,23 @@ async def deposit(
         reference_id=str(uuid.uuid4())
     )
     db.add(transaction)
-    
+
     await db.commit()
     await db.refresh(wallet)
-    
+
+    # Get updated weekly info
+    weekly_used = await get_weekly_deposits(db, user_id) if not admin else Decimal("0")
+    weekly_remaining = max(Decimal("0"), WEEKLY_DEPOSIT_LIMIT - weekly_used) if not admin else None
+
     return WalletResponse(
         id=wallet.id,
         balance=wallet.balance,
         total_deposited=wallet.total_deposited,
         total_withdrawn=wallet.total_withdrawn,
-        created_at=wallet.created_at
+        created_at=wallet.created_at,
+        weekly_deposit_used=weekly_used,
+        weekly_deposit_remaining=weekly_remaining,
+        is_admin=admin
     )
 
 
@@ -481,36 +568,116 @@ async def get_portfolio_summary(
     total_pnl = positions_value - total_cost
     total_pnl_percent = (total_pnl / total_cost * 100) if total_cost > 0 else Decimal("0")
     
-    # Get daily/weekly P&L from snapshots
+    # Calculate best and worst performers
+    best_performer = None
+    worst_performer = None
+    best_pnl_percent = Decimal("-999")
+    worst_pnl_percent = Decimal("999")
+    
+    position_performances = []
+    for pos in positions:
+        price_data = await yahoo_client.get_current_price(pos.stock_symbol)
+        if price_data:
+            current_price = Decimal(str(price_data["price"]))
+            pos_cost = pos.shares * pos.average_cost
+            pos_value = pos.shares * current_price
+            pnl_percent = ((pos_value - pos_cost) / pos_cost * 100) if pos_cost > 0 else Decimal("0")
+            
+            position_performances.append({
+                "symbol": pos.stock_symbol,
+                "pnl_percent": float(pnl_percent),
+                "pnl": float(pos_value - pos_cost),
+            })
+            
+            if pnl_percent > best_pnl_percent:
+                best_pnl_percent = pnl_percent
+                best_performer = pos.stock_symbol
+            if pnl_percent < worst_pnl_percent:
+                worst_pnl_percent = pnl_percent
+                worst_performer = pos.stock_symbol
+    
+    # Get daily/weekly/monthly/quarterly P&L from snapshots
     today = datetime.utcnow().date()
     week_ago = today - timedelta(days=7)
+    month_ago = today - timedelta(days=30)
+    quarter_ago = today - timedelta(days=90)
     
+    # Fetch snapshots for all periods
     result = await db.execute(
         select(PortfolioSnapshotModel)
         .where(
             and_(
                 PortfolioSnapshotModel.user_id == user_id,
-                func.date(PortfolioSnapshotModel.date) >= week_ago
+                func.date(PortfolioSnapshotModel.date) >= quarter_ago
             )
         )
         .order_by(PortfolioSnapshotModel.date.desc())
-        .limit(7)
     )
-    snapshots = result.scalars().all()
+    all_snapshots = result.scalars().all()
     
     daily_pnl = Decimal("0")
     weekly_pnl = Decimal("0")
+    monthly_pnl = Decimal("0")
+    quarterly_pnl = Decimal("0")
+    yesterday_value = total_value
+    week_ago_value = total_value
+    month_ago_value = total_value
+    quarter_ago_value = total_value
     
-    if snapshots:
-        yesterday_value = snapshots[0].total_value if snapshots else total_value
-        daily_pnl = total_value - yesterday_value
+    if all_snapshots:
+        # Get yesterday's snapshot (most recent before today)
+        # Convert datetime to date for comparison
+        yesterday_snapshot = next((s for s in all_snapshots if s.date.date() < today), None)
+        if yesterday_snapshot:
+            yesterday_value = yesterday_snapshot.total_value
+            daily_pnl = total_value - yesterday_value
         
-        if len(snapshots) >= 7:
-            week_ago_value = snapshots[-1].total_value
+        # Get week ago snapshot
+        week_snapshot = next((s for s in all_snapshots if s.date.date() <= week_ago), None)
+        if week_snapshot:
+            week_ago_value = week_snapshot.total_value
             weekly_pnl = total_value - week_ago_value
+        
+        # Get month ago snapshot
+        month_snapshot = next((s for s in all_snapshots if s.date.date() <= month_ago), None)
+        if month_snapshot:
+            month_ago_value = month_snapshot.total_value
+            monthly_pnl = total_value - month_ago_value
+        
+        # Get quarter ago snapshot
+        quarter_snapshot = next((s for s in all_snapshots if s.date.date() <= quarter_ago), None)
+        if quarter_snapshot:
+            quarter_ago_value = quarter_snapshot.total_value
+            quarterly_pnl = total_value - quarter_ago_value
     
-    daily_pnl_percent = (daily_pnl / yesterday_value * 100) if snapshots and yesterday_value > 0 else Decimal("0")
-    weekly_pnl_percent = (weekly_pnl / snapshots[-1].total_value * 100) if len(snapshots) >= 7 and snapshots[-1].total_value > 0 else Decimal("0")
+    daily_pnl_percent = (daily_pnl / yesterday_value * 100) if yesterday_value > 0 else Decimal("0")
+    weekly_pnl_percent = (weekly_pnl / week_ago_value * 100) if week_ago_value > 0 else Decimal("0")
+    monthly_pnl_percent = (monthly_pnl / month_ago_value * 100) if month_ago_value > 0 else Decimal("0")
+    quarterly_pnl_percent = (quarterly_pnl / quarter_ago_value * 100) if quarter_ago_value > 0 else Decimal("0")
+    
+    # Create snapshot for today if doesn't exist
+    # Use date range for comparison (start of day to end of day)
+    today_start = datetime.combine(today, datetime.min.time())
+    today_end = datetime.combine(today, datetime.max.time())
+    today_snapshot = await db.execute(
+        select(PortfolioSnapshotModel).where(
+            and_(
+                PortfolioSnapshotModel.user_id == user_id,
+                PortfolioSnapshotModel.date >= today_start,
+                PortfolioSnapshotModel.date <= today_end
+            )
+        )
+    )
+    if not today_snapshot.scalar_one_or_none():
+        snapshot = PortfolioSnapshotModel(
+            user_id=user_id,
+            date=datetime.utcnow(),
+            total_value=total_value,
+            cash_balance=wallet.balance,
+            positions_value=positions_value,
+        )
+        db.add(snapshot)
+        await db.commit()
     
     return PortfolioSummaryResponse(
         total_value=total_value,
@@ -522,8 +689,16 @@ async def get_portfolio_summary(
         daily_pnl_percent=daily_pnl_percent,
         weekly_pnl=weekly_pnl,
         weekly_pnl_percent=weekly_pnl_percent,
+        monthly_pnl=monthly_pnl,
+        monthly_pnl_percent=monthly_pnl_percent,
+        quarterly_pnl=quarterly_pnl,
+        quarterly_pnl_percent=quarterly_pnl_percent,
         positions_count=len(positions),
         winning_positions=winning,
-        losing_positions=losing
+        losing_positions=losing,
+        best_performer=best_performer,
+        worst_performer=worst_performer,
+        best_performer_pnl_percent=best_pnl_percent if best_performer else None,
+        worst_performer_pnl_percent=worst_pnl_percent if worst_performer else None
     )
 

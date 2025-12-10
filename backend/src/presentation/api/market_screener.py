@@ -1,7 +1,7 @@
 """Market Screener API - Discover stocks across the entire market"""
 from fastapi import APIRouter, Depends, Query, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 from pydantic import BaseModel
 from src.infrastructure.database.base import get_db
 from src.infrastructure.external.market_screener import market_screener
@@ -21,6 +21,9 @@ class StockResult(BaseModel):
     pe_ratio: Optional[float] = None
     sector: Optional[str] = None
     industry: Optional[str] = None
+    rsi: Optional[float] = None
+    macd: Optional[Dict[str, float]] = None
+    trend: Optional[Dict[str, Any]] = None
 
 
 class ScreenerResponse(BaseModel):
@@ -157,6 +160,10 @@ async def discover_stocks(
     max_price: Optional[float] = Query(default=None, ge=0),
     min_volume: Optional[int] = Query(default=None, ge=0),
     min_market_cap: Optional[int] = Query(default=None, ge=0),
+    rsi_min: Optional[float] = Query(default=None, ge=0, le=100, description="Minimum RSI value"),
+    rsi_max: Optional[float] = Query(default=None, ge=0, le=100, description="Maximum RSI value"),
+    macd_signal: Optional[str] = Query(default=None, pattern="^(bullish|bearish)$", description="MACD signal direction"),
+    trend_direction: Optional[str] = Query(default=None, pattern="^(uptrend|downtrend|neutral)$", description="Price trend direction"),
     current_user: dict = Depends(get_current_user),
 ):
     """
@@ -172,6 +179,10 @@ async def discover_stocks(
         min_volume=min_volume,
         min_market_cap=min_market_cap,
         risk_level=risk_level,
+        rsi_min=rsi_min,
+        rsi_max=rsi_max,
+        macd_signal=macd_signal,
+        trend_direction=trend_direction,
     )
     
     filters = {
@@ -181,6 +192,10 @@ async def discover_stocks(
         "max_price": max_price,
         "min_volume": min_volume,
         "min_market_cap": min_market_cap,
+        "rsi_min": rsi_min,
+        "rsi_max": rsi_max,
+        "macd_signal": macd_signal,
+        "trend_direction": trend_direction,
     }
     # Remove None values
     filters = {k: v for k, v in filters.items() if v is not None}
@@ -192,10 +207,11 @@ async def discover_stocks(
     )
 
 
-@router.get("/by-risk/{risk_level}")
+@router.get("/by-risk/{risk_level}", response_model=DiscoveryResponse)
 async def get_stocks_by_risk_profile(
     risk_level: str,
     count: int = Query(default=10, ge=5, le=25),
+    sector: Optional[str] = Query(default=None, description="Filter by sector"),
     current_user: dict = Depends(get_current_user),
 ):
     """
@@ -224,10 +240,19 @@ async def get_stocks_by_risk_profile(
             stock['source_screener'] = screener_type
             all_stocks.append(stock)
     
-    return {
+    # Apply sector filter if provided
+    if sector:
+        all_stocks = [s for s in all_stocks if s.get('sector', '').lower() == sector.lower()]
+    
+    filters = {
         "risk_level": risk_level,
-        "screeners_used": list(results.keys()),
-        "total_stocks": len(all_stocks),
-        "stocks": all_stocks,
+        "sector": sector,
     }
+    filters = {k: v for k, v in filters.items() if v is not None}
+    
+    return DiscoveryResponse(
+        total=len(all_stocks),
+        filters_applied=filters,
+        stocks=[StockResult(**s) for s in all_stocks]
+    )
 

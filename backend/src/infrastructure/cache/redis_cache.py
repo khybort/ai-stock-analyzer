@@ -46,12 +46,22 @@ class RedisCache:
         value: Any,
         ttl: Optional[int] = None,
     ) -> bool:
-        """Set value in cache"""
+        """Set value in cache with smart TTL based on key pattern"""
         if not self._client:
             await self.connect()
         
         if ttl is None:
-            ttl = settings.REDIS_CACHE_TTL
+            # Smart TTL based on key pattern
+            if "price" in key or "realtime" in key:
+                ttl = 60  # 1 minute for real-time data
+            elif "dashboard" in key:
+                ttl = 15  # 15 seconds for dashboard
+            elif "analysis" in key or "recommendation" in key:
+                ttl = 300  # 5 minutes for analysis/recommendation
+            elif "portfolio" in key:
+                ttl = 30  # 30 seconds for portfolio
+            else:
+                ttl = settings.REDIS_CACHE_TTL
         
         serialized = json.dumps(value) if isinstance(value, (dict, list)) else str(value)
         return await self._client.setex(key, ttl, serialized)
@@ -96,6 +106,44 @@ class RedisCache:
             await self.connect()
         
         return await self._client.expire(key, ttl)
+    
+    async def get_many(self, keys: list) -> dict:
+        """Get multiple keys at once for better performance"""
+        if not self._client:
+            await self.connect()
+        
+        if not keys:
+            return {}
+        
+        values = await self._client.mget(keys)
+        result = {}
+        for key, value in zip(keys, values):
+            if value is not None:
+                try:
+                    result[key] = json.loads(value)
+                except json.JSONDecodeError:
+                    result[key] = value
+        return result
+    
+    async def set_many(self, mapping: dict, ttl: Optional[int] = None) -> bool:
+        """Set multiple keys at once for better performance"""
+        if not self._client:
+            await self.connect()
+        
+        if not mapping:
+            return True
+        
+        if ttl is None:
+            ttl = settings.REDIS_CACHE_TTL
+        
+        # Use pipeline for atomic operations
+        pipe = self._client.pipeline()
+        for key, value in mapping.items():
+            serialized = json.dumps(value) if isinstance(value, (dict, list)) else str(value)
+            pipe.setex(key, ttl, serialized)
+        
+        results = await pipe.execute()
+        return all(results)
 
 
 # Global cache instance
