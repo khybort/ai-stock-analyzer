@@ -1335,9 +1335,66 @@ def check_price_alerts():
             })
         
         return {"status": "success", "triggered": len(triggered), "alerts": triggered}
-    
+
     try:
         return run_async(_check())
     except Exception as e:
         logger.error(f"Price alerts error: {e}")
         return {"status": "error", "error": str(e)}
+
+
+# ============================================================================
+# BACKTESTING TASK
+# ============================================================================
+
+@celery_app.task(name="run_backtest_task", bind=True, max_retries=2, default_retry_delay=30)
+def run_backtest_task(
+    self,
+    symbol: str,
+    strategy: str,
+    params: dict,
+    start_date: str,
+    end_date: str,
+):
+    """
+    Run a backtest in a Celery worker.
+
+    Parameters are plain JSON-serialisable types so Celery can serialise them.
+    Returns a dict that matches BacktestResult.to_dict() on success, or
+    {"status": "error", "error": "<message>"} on failure.
+
+    The Celery result backend (Redis) stores the return value; the GET endpoint
+    reads it via AsyncResult(task_id).result.
+    """
+    logger.info(
+        "run_backtest_task: symbol=%s strategy=%s start=%s end=%s",
+        symbol, strategy, start_date, end_date,
+    )
+
+    from datetime import date as _date
+    from src.domain.entities.backtest import BacktestRequest, StrategyType
+    from src.infrastructure.external.backtesting_service import BacktestingService
+    from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+    from src.application.use_cases.run_backtest_use_case import RunBacktestUseCase
+
+    async def _run() -> dict:
+        request = BacktestRequest(
+            symbol=symbol,
+            strategy=StrategyType(strategy),
+            start_date=_date.fromisoformat(start_date),
+            end_date=_date.fromisoformat(end_date),
+            params=params or {},
+        )
+        yahoo_client = YahooFinanceClient()
+        svc = BacktestingService()
+        use_case = RunBacktestUseCase(yahoo_client=yahoo_client, backtesting_service=svc)
+        result = await use_case.execute(request)
+        return result.to_dict()
+
+    try:
+        return run_async(_run())
+    except Exception as exc:
+        logger.error("run_backtest_task failed for %s: %s", symbol, exc, exc_info=True)
+        if self.request.retries < self.max_retries:
+            raise self.retry(exc=exc, countdown=30 * (self.request.retries + 1))
+        return {"status": "error", "error": str(exc)}
