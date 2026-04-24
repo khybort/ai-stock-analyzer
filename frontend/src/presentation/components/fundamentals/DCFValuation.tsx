@@ -1,18 +1,13 @@
 import React from 'react';
 import { DCFResult } from '../../../domain/entities/Financials';
+import { fmtCurrency } from '../../utils/formatFinancials';
 
 interface DCFValuationProps {
   dcf: DCFResult;
 }
 
-function fmtBillions(val: number): string {
-  const abs = Math.abs(val);
-  if (abs >= 1e12) return `$${(val / 1e12).toFixed(1)}T`;
-  if (abs >= 1e9) return `$${(val / 1e9).toFixed(1)}B`;
-  return `$${val.toLocaleString()}`;
-}
-
 export function DCFValuation({ dcf }: DCFValuationProps) {
+  if (!dcf) return null;
   const isUndervalued = dcf.upside_pct > 0;
   const color = isUndervalued ? '#22c55e' : '#ef4444';
 
@@ -22,7 +17,7 @@ export function DCFValuation({ dcf }: DCFValuationProps) {
       <div className="flex items-center justify-between mb-3">
         <div>
           <div className="text-2xl font-bold text-white">
-            {fmtBillions(dcf.intrinsic_value)}
+            {fmtCurrency(dcf.intrinsic_value)}
           </div>
           <div className="text-xs text-gray-500">DCF Enterprise Value</div>
         </div>
@@ -33,7 +28,7 @@ export function DCFValuation({ dcf }: DCFValuationProps) {
           >
             {dcf.upside_pct > 0 ? '+' : ''}{dcf.upside_pct.toFixed(1)}%
           </div>
-          <div className="text-xs text-gray-500">vs market cap {fmtBillions(dcf.current_price)}</div>
+          <div className="text-xs text-gray-500">vs market cap {fmtCurrency(dcf.current_price)}</div>
         </div>
       </div>
       <div className="flex gap-4 text-xs text-gray-500">
