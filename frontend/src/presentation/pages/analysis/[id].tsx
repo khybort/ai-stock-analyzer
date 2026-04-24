@@ -12,6 +12,7 @@ import { AuthService } from '@/infrastructure/services/AuthService';
 import { Analysis, AnalysisStatus } from '@/domain/entities/Analysis';
 import { useQuery } from '@tanstack/react-query';
 import Button from '@/presentation/components/common/Button';
+import { ConfidenceDisplay } from '@/presentation/components/analysis/ConfidenceDisplay';
 import { toast } from 'react-hot-toast';
 
 const authService = new AuthService();
@@ -120,22 +121,10 @@ export default function AnalysisDetailPage() {
         )}
 
         {/* Confidence Score */}
-        {analysis.confidence && (
+        {analysis.confidence !== undefined && analysis.confidence !== null && (
           <div className="bg-white shadow rounded-lg p-6 mb-6">
-            <h2 className="text-lg font-semibold text-gray-900 mb-4">Confidence Score</h2>
-            <div className="flex items-center">
-              <div className="flex-1">
-                <div className="w-full bg-gray-200 rounded-full h-4">
-                  <div
-                    className="bg-primary-600 h-4 rounded-full"
-                    style={{ width: `${analysis.confidence * 100}%` }}
-                  ></div>
-                </div>
-              </div>
-              <span className="ml-4 text-2xl font-bold text-gray-900">
-                {(analysis.confidence * 100).toFixed(1)}%
-              </span>
-            </div>
+            <h2 className="text-lg font-semibold text-gray-900 mb-6">Confidence Score</h2>
+            <ConfidenceDisplay confidence={analysis.confidence} />
           </div>
         )}
 
