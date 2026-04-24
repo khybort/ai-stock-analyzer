@@ -16,6 +16,7 @@ import { useQuery } from '@tanstack/react-query';
 import Button from '@/presentation/components/common/Button';
 import { toast } from 'react-hot-toast';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { LightweightChart, ChartDataPoint } from '@/presentation/components/charts/LightweightChart';
 import { FinancialsRepository } from '@/infrastructure/repositories/FinancialsRepository';
 import { FinancialsData } from '@/domain/entities/Financials';
 import { FinancialStatements } from '@/presentation/components/fundamentals/FinancialStatements';
@@ -143,6 +144,12 @@ export default function StockDetailPage() {
       close: price.close,
     })) || [];
 
+  const lightweightData: ChartDataPoint[] =
+    stockDetail?.historicalPrices?.map((price: any) => ({
+      time: new Date(price.timestamp).toISOString().split('T')[0],
+      value: price.price,
+    })) ?? [];
+
   return (
     <MainLayout>
       <div className="px-4 py-6 sm:px-0">
@@ -230,20 +237,11 @@ export default function StockDetailPage() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Price Chart */}
               <div className="bg-white shadow rounded-lg p-6">
-                <h2 className="text-xl font-semibold text-gray-900 mb-4">Price History (1 Month)</h2>
-                {chartData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height={300}>
-                    <LineChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="date" />
-                      <YAxis />
-                      <Tooltip />
-                      <Line type="monotone" dataKey="price" stroke="#0ea5e9" strokeWidth={2} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <p className="text-gray-500 text-center py-8">No historical data available</p>
-                )}
+                <LightweightChart
+                  data={lightweightData}
+                  height={300}
+                  title="Price History (1 Month)"
+                />
               </div>
 
               {/* Latest Recommendation */}
