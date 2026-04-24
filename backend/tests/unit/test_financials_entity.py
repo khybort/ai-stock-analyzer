@@ -48,3 +48,23 @@ def test_dcf_result_fields():
     )
     assert dcf.intrinsic_value == 185.50
     assert dcf.upside_pct == 9.12
+
+
+def test_financials_symbol_normalised_to_uppercase():
+    fin = Financials(symbol="aapl", statements=[])
+    assert fin.symbol == "AAPL"
+
+
+def test_dcf_result_round_trip():
+    dcf = DCFResult(
+        intrinsic_value=185.50,
+        current_price=170.00,
+        upside_pct=9.12,
+        wacc=0.09,
+        terminal_growth=0.025,
+        years_projected=5,
+    )
+    d = dcf.to_dict()
+    dcf2 = DCFResult.from_dict(d)
+    assert dcf2.intrinsic_value == round(185.50, 2)
+    assert dcf2.years_projected == 5

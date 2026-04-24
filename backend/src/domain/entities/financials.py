@@ -34,6 +34,9 @@ class Financials:
     statements: List[FinancialStatement]
     updated_at: date = field(default_factory=date.today)
 
+    def __post_init__(self):
+        self.symbol = self.symbol.upper()
+
     def to_dict(self) -> dict:
         return {
             "symbol": self.symbol,
@@ -72,3 +75,14 @@ class DCFResult:
             "terminal_growth": round(self.terminal_growth, 4),
             "years_projected": self.years_projected,
         }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "DCFResult":
+        return cls(
+            intrinsic_value=data["intrinsic_value"],
+            current_price=data["current_price"],
+            upside_pct=data["upside_pct"],
+            wacc=data["wacc"],
+            terminal_growth=data["terminal_growth"],
+            years_projected=data["years_projected"],
+        )
