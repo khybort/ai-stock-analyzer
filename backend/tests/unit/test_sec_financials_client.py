@@ -92,7 +92,7 @@ async def test_get_financials_returns_statements():
 
     assert isinstance(result, Financials)
     assert result.symbol == "AAPL"
-    assert len(result.statements) >= 1
+    assert len(result.statements) == 2
     stmt = result.statements[0]
     assert stmt.year == 2023
     assert stmt.revenue == 383285000000

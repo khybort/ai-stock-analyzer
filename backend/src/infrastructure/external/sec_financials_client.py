@@ -25,8 +25,7 @@ def _extract_annual_values(facts: dict, concept: str) -> Dict[int, int]:
         if entry.get("form") != "10-K":
             continue
         year = int(entry["end"][:4])
-        if year not in by_year:
-            by_year[year] = entry["val"]
+        by_year[year] = entry["val"]  # last-seen wins (most recently filed)
     return by_year
 
 
