@@ -15,14 +15,32 @@ class DCFValuationService:
     @staticmethod
     def calculate(
         financials: Financials,
-        current_price: float,
+        current_price: float,  # NOTE: must be market cap in the same currency units as FCF
         wacc: float = _WACC,
         terminal_growth: float = _TERMINAL_GROWTH,
         years: int = _YEARS,
     ) -> Optional[DCFResult]:
         """Compute DCF enterprise value from trailing FCF history.
 
-        Returns None if insufficient FCF data is available.
+        Args:
+            financials: Company financial data containing FCF statements.
+            current_price: The company's current **market cap** expressed in the
+                same currency units as the FCF values in `financials` (e.g. if FCF
+                is in USD absolute dollars such as $99 000 000 000, pass the total
+                market cap in USD as well, e.g. 1_500_000_000_000 for $1.5T).
+                The parameter is named ``current_price`` for API compatibility, but
+                callers are responsible for converting per-share price →
+                market cap (price × shares_outstanding) before calling this method.
+                ``upside_pct`` is only meaningful when both this value and the DCF
+                enterprise value are in the same absolute (EV-scale) units.
+            wacc: Weighted average cost of capital (default 9%).
+            terminal_growth: Perpetuity growth rate (default 2.5%).
+            years: Number of explicit projection years (default 5).
+
+        Returns:
+            DCFResult with ``intrinsic_value`` = DCF enterprise value in the same
+            currency units as the FCF inputs, or None if insufficient / invalid
+            data is available.
         """
         # Find most recent positive FCF
         base_fcf = None
