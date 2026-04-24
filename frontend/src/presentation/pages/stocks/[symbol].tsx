@@ -16,10 +16,15 @@ import { useQuery } from '@tanstack/react-query';
 import Button from '@/presentation/components/common/Button';
 import { toast } from 'react-hot-toast';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { FinancialsRepository } from '@/infrastructure/repositories/FinancialsRepository';
+import { FinancialsData } from '@/domain/entities/Financials';
+import { FinancialStatements } from '@/presentation/components/fundamentals/FinancialStatements';
+import { DCFValuation } from '@/presentation/components/fundamentals/DCFValuation';
 
 const authService = new AuthService();
 const apiClient = new ApiClient(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000', authService);
 const stockRepository = new StockRepository(apiClient);
+const financialsRepository = new FinancialsRepository(apiClient);
 
 export default function StockDetailPage() {
   useAuth('/login');
@@ -38,6 +43,14 @@ export default function StockDetailPage() {
         historyPeriod: '1mo',
       }),
     enabled: !!symbol,
+  });
+
+  const { data: financialsData } = useQuery<FinancialsData>({
+    queryKey: ['financials', symbol],
+    queryFn: () => financialsRepository.getFinancials(symbol as string),
+    enabled: !!symbol,
+    staleTime: 60 * 60 * 1000, // 1 hour
+    retry: 1,
   });
 
   // WebSocket connection for real-time updates
@@ -330,6 +343,21 @@ export default function StockDetailPage() {
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* Fundamental Analysis */}
+        {financialsData && (
+          <div className="mt-6">
+            <div className="bg-gray-800 rounded-xl p-5">
+              <h3 className="text-sm font-semibold text-gray-300 uppercase tracking-wider mb-4">
+                Fundamental Analysis
+              </h3>
+              <div className="flex flex-col gap-4">
+                {financialsData.dcf && <DCFValuation dcf={financialsData.dcf} />}
+                <FinancialStatements statements={financialsData.statements} />
+              </div>
             </div>
           </div>
         )}
