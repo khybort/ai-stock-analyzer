@@ -23,6 +23,7 @@ from .market_screener import router as market_screener_router
 from .risk_profile import router as risk_profile_router
 from .watchlist import router as watchlist_router
 from .financials import router as financials_router
+from .backtest import router as backtest_router
 
 router.include_router(auth_router, prefix="/auth", tags=["Authentication"])
 router.include_router(websocket_router, tags=["WebSocket"])
@@ -43,4 +44,5 @@ router.include_router(market_screener_router, tags=["Market Screener"])
 router.include_router(risk_profile_router, tags=["Risk Profile"])
 router.include_router(watchlist_router, tags=["Watchlist"])
 router.include_router(financials_router, prefix="/stocks", tags=["Fundamentals"])
+router.include_router(backtest_router, prefix="/backtest", tags=["Backtesting"])
 
