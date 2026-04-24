@@ -10,6 +10,9 @@ from src.infrastructure.database.repositories.user_api_key_repository import Use
 from src.domain.services.stock_analysis_service import StockAnalysisService
 from src.infrastructure.external.llm_factory import LLMFactory
 from src.infrastructure.services.llm_rate_limiter import LLMRateLimiter
+from src.application.use_cases.get_financials_use_case import GetFinancialsUseCase
+from src.infrastructure.external.sec_financials_client import SECFinancialsClient
+from src.infrastructure.cache.redis_cache import cache
 
 logger = logging.getLogger(__name__)
 
@@ -163,10 +166,6 @@ class AnalyzeStockUseCase:
             # Get financials data
             financials_context = None
             try:
-                from src.application.use_cases.get_financials_use_case import GetFinancialsUseCase
-                from src.infrastructure.external.sec_financials_client import SECFinancialsClient
-                from src.infrastructure.cache.redis_cache import cache
-
                 financials_use_case = GetFinancialsUseCase(cache=cache, client=SECFinancialsClient())
                 financials_result = await financials_use_case.execute(stock.symbol)
                 if financials_result:
@@ -351,11 +350,11 @@ Please tailor your analysis and recommendations to match the user's risk profile
                 fcf = latest.get("free_cash_flow")
                 year = latest.get("year")
                 fundamentals_parts.append(f"Latest annual financials ({year}):")
-                if rev:
+                if rev is not None:
                     fundamentals_parts.append(f"  Revenue: ${rev/1e9:.1f}B")
-                if ni:
+                if ni is not None:
                     fundamentals_parts.append(f"  Net Income: ${ni/1e9:.1f}B")
-                if fcf:
+                if fcf is not None:
                     fundamentals_parts.append(f"  Free Cash Flow: ${fcf/1e9:.1f}B")
             dcf = financials_data.get("dcf")
             if dcf:
