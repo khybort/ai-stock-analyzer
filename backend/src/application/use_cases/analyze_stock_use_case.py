@@ -156,11 +156,35 @@ class AnalyzeStockUseCase:
             risk_profile_context = await self._get_user_risk_profile_context(analysis.user_id)
             if risk_profile_context:
                 stock_data["user_context"] = risk_profile_context
-            
-            # Enhance prompt with risk profile if available
+
+            # Get sentiment data
+            sentiment_context = None
+
+            # Get financials data
+            financials_context = None
+            try:
+                from src.application.use_cases.get_financials_use_case import GetFinancialsUseCase
+                from src.infrastructure.external.sec_financials_client import SECFinancialsClient
+                from src.infrastructure.cache.redis_cache import cache
+
+                financials_use_case = GetFinancialsUseCase(cache=cache, client=SECFinancialsClient())
+                financials_result = await financials_use_case.execute(stock.symbol)
+                if financials_result:
+                    financials_context = financials_result.to_dict()
+            except Exception as e:
+                logger.warning("Could not fetch financials for %s: %s", stock.symbol, e)
+                financials_context = None
+
+            # Enhance prompt with risk profile, sentiment, and fundamentals if available
             enhanced_prompt = analysis.prompt
-            if risk_profile_context:
-                enhanced_prompt = self._enhance_prompt_with_profile(analysis.prompt, risk_profile_context, stock)
+            if risk_profile_context or sentiment_context or financials_context:
+                enhanced_prompt = self._enhance_prompt_with_profile(
+                    analysis.prompt,
+                    risk_profile_context or {},
+                    stock,
+                    sentiment_data=sentiment_context,
+                    financials_data=financials_context,
+                )
             
             # Analyze with LLM
             result = await LLMFactory.analyze_with_provider(
@@ -276,16 +300,18 @@ class AnalyzeStockUseCase:
         base_prompt: str,
         risk_profile: Dict[str, Any],
         stock: Any,
+        sentiment_data: Optional[Dict[str, Any]] = None,
+        financials_data: Optional[Dict[str, Any]] = None,
     ) -> str:
         """Enhance prompt with user risk profile information"""
         profile_parts = []
-        
+
         if risk_profile.get("risk_tolerance"):
             profile_parts.append(f"User's risk tolerance: {risk_profile['risk_tolerance']}")
-        
+
         if risk_profile.get("investment_horizon"):
             profile_parts.append(f"Investment horizon: {risk_profile['investment_horizon']}")
-        
+
         if risk_profile.get("preferred_sectors"):
             sectors = risk_profile['preferred_sectors']
             if sectors:
@@ -293,28 +319,56 @@ class AnalyzeStockUseCase:
                 # Check if stock matches preferred sectors
                 if stock.sector and stock.sector in sectors:
                     profile_parts.append(f"NOTE: This stock ({stock.symbol}) is in user's preferred sector ({stock.sector})")
-        
+
         if risk_profile.get("esg_preference"):
             profile_parts.append("User has ESG (Environmental, Social, Governance) preferences - consider ESG factors in analysis")
-        
+
         if risk_profile.get("dividend_preference"):
             profile_parts.append("User prefers dividend-paying stocks - emphasize dividend analysis if applicable")
-        
+
         if risk_profile.get("max_loss_tolerance"):
             profile_parts.append(f"User's maximum acceptable loss: {risk_profile['max_loss_tolerance']:.2f}% - ensure risk assessment respects this limit")
-        
+
         if not profile_parts:
-            return base_prompt
-        
-        profile_context = "\n".join(profile_parts)
-        
-        return f"""{base_prompt}
+            result = base_prompt
+        else:
+            profile_context = "\n".join(profile_parts)
+            result = f"""{base_prompt}
 
 USER PROFILE CONTEXT (IMPORTANT - personalize analysis based on this):
 {profile_context}
 
 Please tailor your analysis and recommendations to match the user's risk profile and preferences.
 """
+
+        fundamentals_parts = []
+        if financials_data:
+            stmts = financials_data.get("statements", [])
+            if stmts:
+                latest = stmts[0]
+                rev = latest.get("revenue")
+                ni = latest.get("net_income")
+                fcf = latest.get("free_cash_flow")
+                year = latest.get("year")
+                fundamentals_parts.append(f"Latest annual financials ({year}):")
+                if rev:
+                    fundamentals_parts.append(f"  Revenue: ${rev/1e9:.1f}B")
+                if ni:
+                    fundamentals_parts.append(f"  Net Income: ${ni/1e9:.1f}B")
+                if fcf:
+                    fundamentals_parts.append(f"  Free Cash Flow: ${fcf/1e9:.1f}B")
+            dcf = financials_data.get("dcf")
+            if dcf:
+                fundamentals_parts.append(
+                    f"DCF Valuation: enterprise value ~${dcf.get('intrinsic_value', 0)/1e9:.1f}B "
+                    f"(vs market cap: {dcf.get('upside_pct', 0):+.1f}%)"
+                )
+
+        if fundamentals_parts:
+            result += "\n\nFUNDAMENTAL DATA (use in your analysis):\n"
+            result += "\n".join(fundamentals_parts)
+
+        return result
     
     def _get_default_prompt(self, analysis_type: AnalysisType) -> str:
         """Get default prompt for analysis type"""
