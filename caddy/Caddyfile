@@ -1,0 +1,44 @@
+# AI Stock Analyzer - Caddy reverse proxy
+# Single entry point for the whole stack. Host exposes only :80 and :443.
+{
+	email admin@localhost
+	# Auto HTTPS via Caddy's internal CA (works for localhost / 127.0.0.1)
+}
+
+localhost, 127.0.0.1 {
+	tls internal
+
+	encode gzip zstd
+
+	header {
+		X-Frame-Options "SAMEORIGIN"
+		X-Content-Type-Options "nosniff"
+		X-XSS-Protection "1; mode=block"
+		Referrer-Policy "no-referrer-when-downgrade"
+	}
+
+	# Caddy-level health check (independent of upstreams)
+	handle /caddy-health {
+		respond "healthy" 200
+	}
+
+	# Backend health passthrough
+	handle /health {
+		reverse_proxy backend:8000
+	}
+
+	# WebSocket — Caddy's reverse_proxy handles the Upgrade automatically
+	handle /ws* {
+		reverse_proxy backend:8000
+	}
+
+	# REST + GraphQL API
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	# Everything else → Next.js frontend
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

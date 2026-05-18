@@ -3,7 +3,7 @@
 .PHONY: dev dev-backend dev-frontend
 .PHONY: test test-backend test-frontend test-coverage
 .PHONY: lint format type-check
-.PHONY: shell-backend shell-db health status
+.PHONY: shell-backend shell-db health status caddy-trust caddy-untrust
 
 # Variables
 DOCKER_COMPOSE = docker-compose
@@ -54,7 +54,7 @@ up: ## Start all services
 	@sleep 15
 	@echo "$(YELLOW)Checking backend health (retrying up to 3 times)...$(RESET)"
 	@for i in 1 2 3; do \
-		if curl -s http://localhost:8000/health > /dev/null 2>&1; then \
+		if curl -sk https://localhost/health > /dev/null 2>&1; then \
 			echo "$(GREEN)✓ Backend is ready$(RESET)"; \
 			break; \
 		else \
@@ -278,14 +278,36 @@ shell-backend: ## Open backend container shell
 
 shell-db: db-shell ## Alias for db-shell
 
+caddy-trust: ## Install Caddy's local root CA into system trust store (macOS)
+	@echo "$(GREEN)Installing Caddy local root CA...$(RESET)"
+	@mkdir -p /tmp/caddy-trust
+	@$(DOCKER_COMPOSE) -f $(DOCKER_COMPOSE_FILE) cp caddy:/data/caddy/pki/authorities/local/root.crt /tmp/caddy-trust/root.crt
+	@if [ "$$(uname)" = "Darwin" ]; then \
+		sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /tmp/caddy-trust/root.crt; \
+		echo "$(GREEN)✓ Caddy CA trusted (macOS). Restart your browser.$(RESET)"; \
+	else \
+		echo "$(YELLOW)Non-macOS: install /tmp/caddy-trust/root.crt into your OS trust store manually.$(RESET)"; \
+	fi
+
+caddy-untrust: ## Remove Caddy's local root CA from system trust store (macOS)
+	@if [ "$$(uname)" = "Darwin" ] && [ -f /tmp/caddy-trust/root.crt ]; then \
+		sudo security remove-trusted-cert -d /tmp/caddy-trust/root.crt && \
+		echo "$(GREEN)✓ Caddy CA untrusted$(RESET)"; \
+	else \
+		echo "$(YELLOW)Nothing to remove (or non-macOS).$(RESET)"; \
+	fi
+
 health: ## Check health of all services
 	@echo "$(GREEN)Checking service health...$(RESET)"
 	@echo ""
-	@echo "$(YELLOW)Backend API:$(RESET)"
-	@curl -s -f http://localhost:8000/health > /dev/null 2>&1 && echo "$(GREEN)✓ Backend is healthy$(RESET)" || echo "$(RED)✗ Backend is not responding$(RESET)"
+	@echo "$(YELLOW)Caddy (entry point):$(RESET)"
+	@curl -sk -f https://localhost/caddy-health > /dev/null 2>&1 && echo "$(GREEN)✓ Caddy is healthy$(RESET)" || echo "$(RED)✗ Caddy is not responding$(RESET)"
 	@echo ""
-	@echo "$(YELLOW)Frontend:$(RESET)"
-	@curl -s http://localhost:3000 > /dev/null && echo "$(GREEN)✓ Frontend is healthy$(RESET)" || echo "$(RED)✗ Frontend is not responding$(RESET)"
+	@echo "$(YELLOW)Backend API (via Caddy):$(RESET)"
+	@curl -sk -f https://localhost/health > /dev/null 2>&1 && echo "$(GREEN)✓ Backend is healthy$(RESET)" || echo "$(RED)✗ Backend is not responding$(RESET)"
+	@echo ""
+	@echo "$(YELLOW)Frontend (via Caddy):$(RESET)"
+	@curl -sk https://localhost > /dev/null && echo "$(GREEN)✓ Frontend is healthy$(RESET)" || echo "$(RED)✗ Frontend is not responding$(RESET)"
 	@echo ""
 	@echo "$(YELLOW)PostgreSQL:$(RESET)"
 	@$(DOCKER_COMPOSE) -f $(DOCKER_COMPOSE_FILE) exec -T postgres pg_isready -U user > /dev/null 2>&1 && echo "$(GREEN)✓ PostgreSQL is healthy$(RESET)" || echo "$(RED)✗ PostgreSQL is not responding$(RESET)"
@@ -311,12 +333,15 @@ quick-start: up-build db-migrate health ## Quick start: build, start, migrate, a
 	@echo "$(GREEN)  ✓ AI Stock Analyzer is ready!$(RESET)"
 	@echo "$(GREEN)========================================$(RESET)"
 	@echo ""
-	@echo "$(YELLOW)Services:$(RESET)"
-	@echo "  • Backend API:    http://localhost:8000"
-	@echo "  • Frontend:       http://localhost:3000"
-	@echo "  • Nginx:          http://localhost"
-	@echo "  • GraphQL:        http://localhost:8000/graphql"
-	@echo "  • API Docs:       http://localhost:8000/docs"
+	@echo "$(YELLOW)Services (all behind Caddy on https://localhost):$(RESET)"
+	@echo "  • App (frontend): https://localhost"
+	@echo "  • Backend API:    https://localhost/api/v1"
+	@echo "  • Health:         https://localhost/health"
+	@echo "  • GraphQL:        https://localhost/api/v1/graphql"
+	@echo "  • API Docs:       https://localhost/docs"
+	@echo ""
+	@echo "$(YELLOW)First-time TLS setup (avoid browser warnings):$(RESET)"
+	@echo "  make caddy-trust"
 	@echo ""
 	@echo "$(YELLOW)Useful commands:$(RESET)"
 	@echo "  • View logs:      make logs"
