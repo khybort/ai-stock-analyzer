@@ -5,11 +5,16 @@
 .PHONY: lint format type-check
 .PHONY: shell-backend shell-db health status caddy-trust caddy-untrust
 
+# Load .env so health checks / URLs match the active Caddy ports.
+-include .env
+export
+
 # Variables
 DOCKER_COMPOSE = docker-compose
 DOCKER_COMPOSE_FILE = docker-compose.yml
 BACKEND_DIR = backend
 FRONTEND_DIR = frontend
+PUBLIC_URL ?= https://localhost
 
 # Colors for output
 GREEN  := $(shell tput -Txterm setaf 2)
@@ -54,7 +59,7 @@ up: ## Start all services
 	@sleep 15
 	@echo "$(YELLOW)Checking backend health (retrying up to 3 times)...$(RESET)"
 	@for i in 1 2 3; do \
-		if curl -sk https://localhost/health > /dev/null 2>&1; then \
+		if curl -sk $(PUBLIC_URL)/health > /dev/null 2>&1; then \
 			echo "$(GREEN)✓ Backend is ready$(RESET)"; \
 			break; \
 		else \
@@ -301,13 +306,13 @@ health: ## Check health of all services
 	@echo "$(GREEN)Checking service health...$(RESET)"
 	@echo ""
 	@echo "$(YELLOW)Caddy (entry point):$(RESET)"
-	@curl -sk -f https://localhost/caddy-health > /dev/null 2>&1 && echo "$(GREEN)✓ Caddy is healthy$(RESET)" || echo "$(RED)✗ Caddy is not responding$(RESET)"
+	@curl -sk -f $(PUBLIC_URL)/caddy-health > /dev/null 2>&1 && echo "$(GREEN)✓ Caddy is healthy$(RESET)" || echo "$(RED)✗ Caddy is not responding$(RESET)"
 	@echo ""
 	@echo "$(YELLOW)Backend API (via Caddy):$(RESET)"
-	@curl -sk -f https://localhost/health > /dev/null 2>&1 && echo "$(GREEN)✓ Backend is healthy$(RESET)" || echo "$(RED)✗ Backend is not responding$(RESET)"
+	@curl -sk -f $(PUBLIC_URL)/health > /dev/null 2>&1 && echo "$(GREEN)✓ Backend is healthy$(RESET)" || echo "$(RED)✗ Backend is not responding$(RESET)"
 	@echo ""
 	@echo "$(YELLOW)Frontend (via Caddy):$(RESET)"
-	@curl -sk https://localhost > /dev/null && echo "$(GREEN)✓ Frontend is healthy$(RESET)" || echo "$(RED)✗ Frontend is not responding$(RESET)"
+	@curl -sk $(PUBLIC_URL) > /dev/null && echo "$(GREEN)✓ Frontend is healthy$(RESET)" || echo "$(RED)✗ Frontend is not responding$(RESET)"
 	@echo ""
 	@echo "$(YELLOW)PostgreSQL:$(RESET)"
 	@$(DOCKER_COMPOSE) -f $(DOCKER_COMPOSE_FILE) exec -T postgres pg_isready -U user > /dev/null 2>&1 && echo "$(GREEN)✓ PostgreSQL is healthy$(RESET)" || echo "$(RED)✗ PostgreSQL is not responding$(RESET)"
@@ -333,12 +338,12 @@ quick-start: up-build db-migrate health ## Quick start: build, start, migrate, a
 	@echo "$(GREEN)  ✓ AI Stock Analyzer is ready!$(RESET)"
 	@echo "$(GREEN)========================================$(RESET)"
 	@echo ""
-	@echo "$(YELLOW)Services (all behind Caddy on https://localhost):$(RESET)"
-	@echo "  • App (frontend): https://localhost"
-	@echo "  • Backend API:    https://localhost/api/v1"
-	@echo "  • Health:         https://localhost/health"
-	@echo "  • GraphQL:        https://localhost/api/v1/graphql"
-	@echo "  • API Docs:       https://localhost/docs"
+	@echo "$(YELLOW)Services (all behind Caddy on $(PUBLIC_URL)):$(RESET)"
+	@echo "  • App (frontend): $(PUBLIC_URL)"
+	@echo "  • Backend API:    $(PUBLIC_URL)/api/v1"
+	@echo "  • Health:         $(PUBLIC_URL)/health"
+	@echo "  • GraphQL:        $(PUBLIC_URL)/api/v1/graphql"
+	@echo "  • API Docs:       $(PUBLIC_URL)/docs"
 	@echo ""
 	@echo "$(YELLOW)First-time TLS setup (avoid browser warnings):$(RESET)"
 	@echo "  make caddy-trust"
