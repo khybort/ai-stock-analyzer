@@ -201,6 +201,9 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_URL:-https://localhost}
+        NEXT_PUBLIC_WS_URL: ${PUBLIC_WS_URL:-wss://localhost}
     container_name: stock-analyzer-frontend
     depends_on:
       - backend
