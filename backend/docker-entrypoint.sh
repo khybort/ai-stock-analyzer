@@ -32,8 +32,12 @@ case "${SERVICE_TYPE:-}" in
         exec uvicorn src.main:app --host 0.0.0.0 --port "${PORT:-8000}"
         ;;
     worker)
-        echo "🎯 Starting Celery worker..."
-        exec celery -A src.infrastructure.scheduler.celery_app worker --loglevel=info
+        # Default concurrency=4 — Celery otherwise picks CPU count which on
+        # Railway's shared hosts reports ~48 and OOMs the container.
+        # Override via CELERY_CONCURRENCY env var if needed.
+        echo "🎯 Starting Celery worker (concurrency=${CELERY_CONCURRENCY:-4})..."
+        exec celery -A src.infrastructure.scheduler.celery_app worker \
+            --loglevel=info --concurrency="${CELERY_CONCURRENCY:-4}"
         ;;
     beat)
         echo "🎯 Starting Celery beat scheduler..."
