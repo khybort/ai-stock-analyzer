@@ -1,128 +1,106 @@
-import React, { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
-import BacktestForm from "@/presentation/components/backtest/BacktestForm";
-import BacktestResults from "@/presentation/components/backtest/BacktestResults";
-import type {
-  BacktestSubmitRequest,
-  BacktestResult,
-  BacktestStatus,
-} from "@/domain/entities/Backtest";
-import {
-  submitBacktest,
-  pollBacktest,
-} from "@/infrastructure/repositories/BacktestRepository";
+import { useEffect, useRef, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import MainLayout from '@/presentation/layouts/MainLayout';
+import BacktestForm from '@/presentation/components/backtest/BacktestForm';
+import BacktestResults from '@/presentation/components/backtest/BacktestResults';
+import type { BacktestSubmitRequest, BacktestResult, BacktestStatus } from '@/domain/entities/Backtest';
+import { submitBacktest, pollBacktest } from '@/infrastructure/repositories/BacktestRepository';
+import { Alert, Card, PageHeader, Spinner } from '@/design-system';
 
 const POLL_INTERVAL_MS = 2000;
-const MAX_POLLS = 150; // ~5 minutes
+const MAX_POLLS = 150;
 
 export default function BacktestPage() {
   const [taskId, setTaskId] = useState<string | null>(null);
-  const [pollStatus, setPollStatus] = useState<BacktestStatus>("pending");
+  const [pollStatus, setPollStatus] = useState<BacktestStatus>('pending');
   const [result, setResult] = useState<BacktestResult | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
   const pollCount = useRef(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Submit mutation
   const submitMutation = useMutation({
     mutationFn: (req: BacktestSubmitRequest) => submitBacktest(req),
     onSuccess: (data) => {
       setTaskId(data.task_id);
-      setPollStatus("pending");
+      setPollStatus('pending');
       setResult(null);
       setPollError(null);
       pollCount.current = 0;
     },
-    onError: (err: Error) => {
-      setPollError(err.message);
-    },
+    onError: (err: Error) => setPollError(err.message),
   });
 
-  // Polling effect
   useEffect(() => {
     if (!taskId) return;
-
-    function clearPolling() {
+    const clearPolling = () => {
       if (intervalRef.current) {
         clearInterval(intervalRef.current);
         intervalRef.current = null;
       }
-    }
+    };
 
     intervalRef.current = setInterval(async () => {
       pollCount.current += 1;
       if (pollCount.current > MAX_POLLS) {
         clearPolling();
-        setPollError("Backtest timed out. Please try again.");
+        setPollError('Backtest timed out. Please try again.');
         return;
       }
-
       try {
         const response = await pollBacktest(taskId);
         setPollStatus(response.status);
-
-        if (response.status === "completed" && response.result) {
+        if (response.status === 'completed' && response.result) {
           setResult(response.result);
           clearPolling();
-        } else if (response.status === "failed") {
-          setPollError(response.error ?? "Backtest failed");
+        } else if (response.status === 'failed') {
+          setPollError(response.error ?? 'Backtest failed');
           clearPolling();
         }
       } catch (err) {
-        setPollError(err instanceof Error ? err.message : "Polling error");
+        setPollError(err instanceof Error ? err.message : 'Polling error');
         clearPolling();
       }
     }, POLL_INTERVAL_MS);
-
     return clearPolling;
   }, [taskId]);
 
   const isLoading =
-    submitMutation.isPending ||
-    (!!taskId && (pollStatus === "pending" || pollStatus === "running"));
+    submitMutation.isPending || (!!taskId && (pollStatus === 'pending' || pollStatus === 'running'));
 
   function handleSubmit(req: BacktestSubmitRequest) {
     submitMutation.mutate(req);
   }
 
   return (
-    <div className="min-h-screen bg-gray-900 text-white px-4 py-8">
-      <div className="max-w-4xl mx-auto space-y-8">
-        {/* Page header */}
-        <div>
-          <h1 className="text-3xl font-bold text-white">Strategy Backtester</h1>
-          <p className="text-gray-400 mt-1">
-            Test trading strategies on historical data.
-          </p>
-        </div>
+    <MainLayout>
+      <PageHeader
+        eyebrow="Lab"
+        title="Strategy Backtester"
+        subtitle="Run historical strategy simulations against real market data — SMA crossovers, RSI signals, and more."
+      />
 
-        {/* Form */}
-        <BacktestForm onSubmit={handleSubmit} isLoading={isLoading} />
+      <div className="mt-md flex flex-col gap-md">
+        <Card variant="glass">
+          <BacktestForm onSubmit={handleSubmit} isLoading={isLoading} />
+        </Card>
 
-        {/* Loading state */}
-        {isLoading && !result && (
-          <div className="bg-gray-800 rounded-xl p-6 border border-gray-700 flex items-center gap-3">
-            <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-            <span className="text-gray-300">
-              {pollStatus === "pending" ? "Queuing backtest..." : "Running backtest..."}
+        {isLoading && !result ? (
+          <Card variant="solid" className="flex items-center gap-3">
+            <Spinner />
+            <span className="text-body-md text-on-surface-variant">
+              {pollStatus === 'pending' ? 'Queuing backtest…' : 'Running backtest…'}
             </span>
-          </div>
-        )}
+          </Card>
+        ) : null}
 
-        {/* Error state */}
-        {pollError && (
-          <div className="bg-red-900/30 border border-red-700 rounded-xl p-4 text-red-300">
-            {pollError}
-          </div>
-        )}
+        {pollError ? <Alert tone="danger" title="Backtest failed">{pollError}</Alert> : null}
 
-        {/* Results */}
-        {result && (
-          <div className="bg-gray-800 rounded-xl p-6 border border-gray-700">
+        {result ? (
+          <Card variant="glass">
             <BacktestResults result={result} />
-          </div>
-        )}
+          </Card>
+        ) : null}
       </div>
-    </div>
+    </MainLayout>
   );
 }

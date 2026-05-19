@@ -2,21 +2,28 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --border: 214.3 31.8% 91.4%;
-  }
-}
+/* Design-system tokens — single import surface. Order matters: tokens
+ * must load before any rule that consumes them. */
+@import '../../design-system/tokens/index.css';
 
 @layer base {
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-  }
-
-
+  html,
   body {
-    @apply bg-background text-foreground;
+    background-color: var(--color-background);
+    color: var(--color-on-surface);
+    min-height: 100vh;
+  }
+
+  /* Mandatory visible focus ring on every interactive element. */
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-default);
+  }
+
+  /* Selection color */
+  ::selection {
+    background: color-mix(in srgb, var(--color-primary) 30%, transparent);
+    color: var(--color-on-surface);
   }
 }
-

@@ -1,13 +1,12 @@
 /**
- * Register Page
- * Clean Architecture - Presentation Layer
+ * Register — composed from design-system AuthShell + form primitives.
  */
-import { useState, FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/router';
-import Link from 'next/link';
 import { useAuthStore } from '@/application/stores/authStore';
 import AuthLayout from '@/presentation/layouts/AuthLayout';
 import { notificationService } from '@/infrastructure/services/NotificationService';
+import { Alert, Button, FormField, Input } from '@/design-system';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -16,108 +15,95 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
+  const passwordsMatch = password === confirmPassword;
+  const tooShort = password.length > 0 && password.length < 8;
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     clearError();
-
-    if (password !== confirmPassword) {
-      notificationService.error('Passwords do not match. Please try again.');
+    if (!passwordsMatch) {
+      notificationService.error('Passwords do not match.');
       return;
     }
-
     if (password.length < 8) {
-      notificationService.error('Password must be at least 8 characters long.');
+      notificationService.error('Password must be at least 8 characters.');
       return;
     }
-
     try {
       await register(email, password);
-      notificationService.success('Registration successful! Redirecting to dashboard...');
-      setTimeout(() => {
-        router.push('/dashboard');
-      }, 500);
-    } catch (error: any) {
-      notificationService.error(error.message || 'Registration failed. Please try again.');
+      notificationService.success('Registration successful · redirecting');
+      setTimeout(() => router.push('/dashboard'), 400);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Registration failed';
+      notificationService.error(message);
     }
   };
 
   return (
-    <AuthLayout
-      title="Create your account"
-      subtitle="Start analyzing stocks with AI-powered insights"
-    >
-      <form className="space-y-6" onSubmit={handleSubmit}>
-        {error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
-            {error}
-          </div>
-        )}
+    <AuthLayout title="Create account" subtitle="Start analyzing stocks with AI-powered insights">
+      <form className="flex flex-col gap-md" onSubmit={handleSubmit} noValidate>
+        {error ? <Alert tone="danger" title="Registration failed">{error}</Alert> : null}
 
-        <div>
-          <label htmlFor="email" className="block text-sm font-medium text-gray-700">
-            Email address
-          </label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 appearance-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500 focus:z-10 sm:text-sm"
-            placeholder="Enter your email"
-          />
-        </div>
+        <FormField label="Email address" required>
+          {({ id }) => (
+            <Input
+              id={id}
+              type="email"
+              autoComplete="email"
+              required
+              leadingIcon="mail"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+            />
+          )}
+        </FormField>
 
-        <div>
-          <label htmlFor="password" className="block text-sm font-medium text-gray-700">
-            Password
-          </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 appearance-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500 focus:z-10 sm:text-sm"
-            placeholder="Enter your password (min 8 characters)"
-          />
-          <p className="mt-1 text-xs text-gray-500">
-            Password must be at least 8 characters with uppercase, lowercase, number, and special character
-          </p>
-        </div>
+        <FormField
+          label="Password"
+          description="At least 8 characters with upper, lower, number, and symbol."
+          error={tooShort ? 'Password must be at least 8 characters' : undefined}
+          required
+        >
+          {({ id, invalid }) => (
+            <Input
+              id={id}
+              type="password"
+              autoComplete="new-password"
+              required
+              invalid={invalid}
+              leadingIcon="lock"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+            />
+          )}
+        </FormField>
 
-        <div>
-          <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700">
-            Confirm Password
-          </label>
-          <input
-            id="confirmPassword"
-            name="confirmPassword"
-            type="password"
-            autoComplete="new-password"
-            required
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            className="mt-1 appearance-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500 focus:z-10 sm:text-sm"
-            placeholder="Confirm your password"
-          />
-        </div>
+        <FormField
+          label="Confirm password"
+          error={confirmPassword && !passwordsMatch ? 'Passwords do not match' : undefined}
+          required
+        >
+          {({ id, invalid }) => (
+            <Input
+              id={id}
+              type="password"
+              autoComplete="new-password"
+              required
+              invalid={invalid}
+              leadingIcon="lock_reset"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Repeat your password"
+            />
+          )}
+        </FormField>
 
-        <div>
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isLoading ? 'Creating account...' : 'Create account'}
-          </button>
-        </div>
+        <Button variant="primary" size="lg" type="submit" loading={isLoading} fullWidth>
+          Create account
+        </Button>
       </form>
     </AuthLayout>
   );
 }
-

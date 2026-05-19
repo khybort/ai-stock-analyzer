@@ -1,0 +1,58 @@
+/* ===========================================================================
+ * Spacing & density tokens
+ *
+ * - Scale is a 4px base extended with named tokens used by mockups
+ * - Density driver:
+ *     <html data-density="comfortable">  (default)
+ *     <html data-density="compact">
+ * - Density toggles a small set of "size variables" — components read
+ *   those vars, not "comfortable" vs "compact" classes.
+ * =========================================================================== */
+
+:root {
+  --space-unit: 4px;
+  --space-xs: 4px;
+  --space-base: 8px;
+  --space-sm: 12px;
+  --space-md: 24px;
+  --space-lg: 40px;
+  --space-xl: 64px;
+
+  --space-gutter: 24px;
+  --space-compact-padding: 12px;
+  --space-comfortable-padding: 24px;
+  --space-margin-mobile: 16px;
+  --space-margin-desktop: 48px;
+  --container-max: 1440px;
+
+  --radius-default: 4px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-full: 9999px;
+}
+
+/* Density-driven size vars -------------------------------------------------
+ * Components consume var(--card-padding), var(--table-row-py), etc.
+ * The values come from these data-density branches.
+ * ------------------------------------------------------------------------- */
+:root,
+[data-density='comfortable'] {
+  --card-padding: var(--space-comfortable-padding);
+  --table-row-py: var(--space-md);
+  --table-row-px: var(--space-md);
+  --metric-card-padding: var(--space-md);
+  --form-control-py: 12px;
+  --form-control-px: 16px;
+  --section-gap: var(--space-md);
+}
+
+[data-density='compact'] {
+  --card-padding: var(--space-compact-padding);
+  --table-row-py: 12px;
+  --table-row-px: 12px;
+  --metric-card-padding: var(--space-sm);
+  --form-control-py: 8px;
+  --form-control-px: 12px;
+  --section-gap: var(--space-sm);
+}

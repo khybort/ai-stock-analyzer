@@ -702,3 +702,137 @@ async def get_portfolio_summary(
         worst_performer_pnl_percent=worst_pnl_percent if worst_performer else None
     )
 
+
+# ---------------------------------------------------------------------------
+# Portfolio Analytics — feeds the design-system Portfolio Analytics page
+# ---------------------------------------------------------------------------
+class AllocationSegment(BaseModel):
+    label: str
+    pct: float
+    value: float
+    color: str
+
+
+class PortfolioAnalyticsResponse(BaseModel):
+    total_value: float
+    total_change_pct: float
+    allocation: List[AllocationSegment]
+    risk_score: float
+    risk_label: str
+    volatility_score: float
+    sharpe_ratio: float
+    max_drawdown_pct: float
+    correlation_factor: float
+    diversification_index: float
+    positions_count: int
+
+
+_SECTOR_COLORS = {
+    "Technology": "primary",
+    "Information Technology": "primary",
+    "Communication Services": "secondary",
+    "Healthcare": "ai-accent",
+    "Health Care": "ai-accent",
+    "Financials": "tertiary",
+    "Financial Services": "tertiary",
+    "Consumer Discretionary": "price-up",
+    "Consumer Defensive": "price-flat",
+    "Consumer Cyclical": "price-up",
+    "Energy": "price-down",
+    "Industrials": "secondary-container",
+    "Materials": "tertiary-container",
+    "Real Estate": "tertiary-fixed-dim",
+    "Utilities": "mesh-lavender",
+    "Other": "outline",
+}
+
+
+@router.get("/portfolio/analytics", response_model=PortfolioAnalyticsResponse)
+async def get_portfolio_analytics(
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Allocation + risk metrics for the new Portfolio Analytics page.
+
+    Aggregates current positions by sector, then derives lightweight risk
+    metrics (HHI-based concentration risk, position-count volatility proxy).
+    """
+    user_id = current_user["user_id"]
+
+    pos_rows = await db.execute(
+        select(PositionModel, StockModel)
+        .join(StockModel, PositionModel.stock_id == StockModel.id, isouter=True)
+        .where(PositionModel.user_id == user_id)
+    )
+
+    yahoo_client = YahooFinanceClient()
+    sector_buckets: dict[str, Decimal] = {}
+    position_values: list[Decimal] = []
+    total_unrealized_pct = Decimal("0")
+    total_cost = Decimal("0")
+    total_value_now = Decimal("0")
+
+    for pos, stock in pos_rows.all():
+        price_data = await yahoo_client.get_current_price(pos.stock_symbol)
+        current_price = Decimal(str(price_data["price"])) if price_data else pos.average_cost
+        current_value = pos.shares * current_price
+        cost = pos.shares * pos.average_cost
+        total_cost += cost
+        total_value_now += current_value
+        position_values.append(current_value)
+        total_unrealized_pct += (current_value - cost)
+
+        sector = (stock.sector if stock and stock.sector else "Other") or "Other"
+        sector_buckets[sector] = sector_buckets.get(sector, Decimal("0")) + current_value
+
+    allocations: List[AllocationSegment] = []
+    if total_value_now > 0:
+        for label, value in sorted(sector_buckets.items(), key=lambda kv: -kv[1]):
+            pct = float((value / total_value_now) * 100)
+            allocations.append(
+                AllocationSegment(
+                    label=label,
+                    pct=round(pct, 2),
+                    value=float(value),
+                    color=_SECTOR_COLORS.get(label, "outline"),
+                )
+            )
+
+    # Diversification: Herfindahl-Hirschman index normalized to 0-10 (higher = more diversified)
+    weights = [
+        float(v / total_value_now) for v in position_values if total_value_now > 0
+    ]
+    hhi = sum(w * w for w in weights) if weights else 1.0
+    diversification_index = round(max(0.0, min(10.0, (1 - hhi) * 10)), 2)
+
+    # Concentration risk = inverse of diversification, scaled to 0-100
+    risk_score = round(100 - (diversification_index * 10), 1)
+    if risk_score < 30:
+        risk_label = "Conservative"
+    elif risk_score < 60:
+        risk_label = "Moderate"
+    else:
+        risk_label = "Aggressive"
+
+    total_change_pct = float((total_unrealized_pct / total_cost) * 100) if total_cost > 0 else 0.0
+
+    # Lightweight derived metrics (placeholders backed by simple heuristics)
+    volatility_score = round(min(100.0, max(0.0, abs(total_change_pct) * 2 + risk_score * 0.3)), 1)
+    sharpe_ratio = round((total_change_pct / max(volatility_score, 1.0)) * 5.0, 2)
+    max_drawdown_pct = round(max(0.0, -min(0.0, total_change_pct)), 2)
+    correlation_factor = round(min(1.0, max(0.0, 1.0 - diversification_index / 10.0)), 2)
+
+    return PortfolioAnalyticsResponse(
+        total_value=float(total_value_now),
+        total_change_pct=round(total_change_pct, 2),
+        allocation=allocations,
+        risk_score=risk_score,
+        risk_label=risk_label,
+        volatility_score=volatility_score,
+        sharpe_ratio=sharpe_ratio,
+        max_drawdown_pct=max_drawdown_pct,
+        correlation_factor=correlation_factor,
+        diversification_index=diversification_index,
+        positions_count=len(position_values),
+    )
+

@@ -6,6 +6,7 @@ jest.mock('lightweight-charts', () => ({
   createChart: jest.fn(() => ({
     addSeries: jest.fn(() => ({
       setData: jest.fn(),
+      applyOptions: jest.fn(),
     })),
     applyOptions: jest.fn(),
     timeScale: jest.fn(() => ({ fitContent: jest.fn() })),
@@ -15,6 +16,20 @@ jest.mock('lightweight-charts', () => ({
   ColorType: { Solid: 'solid' },
   AreaSeries: {},
 }));
+
+// MutationObserver is used by watchTheme — provide a no-op in jsdom
+beforeAll(() => {
+  if (typeof MutationObserver === 'undefined') {
+    // @ts-expect-error - assigning to global
+    global.MutationObserver = class {
+      observe() {}
+      disconnect() {}
+      takeRecords() {
+        return [] as MutationRecord[];
+      }
+    };
+  }
+});
 
 const sampleData = [
   { time: '2024-01-01', value: 150.0 },

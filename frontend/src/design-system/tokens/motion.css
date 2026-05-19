@@ -1,0 +1,72 @@
+/* ===========================================================================
+ * Motion tokens
+ * =========================================================================== */
+
+:root {
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --motion-slower: 480ms;
+
+  --easing-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --easing-decelerate: cubic-bezier(0, 0, 0.2, 1);
+  --easing-accelerate: cubic-bezier(0.4, 0, 1, 1);
+  --easing-emphasized: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Hover scale primitive used across mockups */
+.ds-press {
+  transition:
+    transform var(--motion-fast) var(--easing-standard),
+    background-color var(--motion-fast) var(--easing-standard),
+    color var(--motion-fast) var(--easing-standard),
+    box-shadow var(--motion-base) var(--easing-standard);
+}
+
+.ds-press:hover {
+  transform: scale(1.02);
+}
+
+.ds-press:active {
+  transform: scale(0.95);
+}
+
+/* Live status pulse (e.g., market-open dot, live AI signals) */
+.ds-pulse-live {
+  animation: ds-live-pulse 1.6s var(--easing-standard) infinite;
+}
+
+@keyframes ds-live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* Premium shimmer for upgrade CTAs */
+.ds-shimmer-cta {
+  background: linear-gradient(90deg, var(--color-primary), var(--color-secondary), var(--color-primary));
+  background-size: 200% 100%;
+  animation: ds-cta-shimmer 4s var(--easing-standard) infinite;
+}
+
+@keyframes ds-cta-shimmer {
+  0% { background-position: 0% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* Price-change flash (used by PriceTag when value updates via WebSocket) */
+@keyframes ds-flash-up {
+  0%   { background-color: color-mix(in srgb, var(--color-price-up) 30%, transparent); }
+  100% { background-color: transparent; }
+}
+@keyframes ds-flash-down {
+  0%   { background-color: color-mix(in srgb, var(--color-price-down) 30%, transparent); }
+  100% { background-color: transparent; }
+}
+
+[data-flash='up'] {
+  animation: ds-flash-up var(--motion-slower) var(--easing-decelerate);
+}
+
+[data-flash='down'] {
+  animation: ds-flash-down var(--motion-slower) var(--easing-decelerate);
+}

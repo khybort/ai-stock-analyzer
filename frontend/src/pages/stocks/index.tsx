@@ -1,379 +1,341 @@
 /**
- * Stock Search Page - Premium UI Design
- * Clean Architecture - Presentation Layer
+ * Stocks Screener — Compact-density mockup.
+ *
+ * Header + filter toolbar + dense DataTable + pagination + AI insights bento.
  */
-import { useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
+import { useQuery } from '@tanstack/react-query';
 import MainLayout from '@/presentation/layouts/MainLayout';
 import { useAuth } from '@/presentation/hooks/useAuth';
-import { Stock } from '@/domain/entities/Stock';
-import { StockRepository } from '@/infrastructure/repositories/StockRepository';
 import { ApiClient } from '@/infrastructure/clients/ApiClient';
 import { AuthService } from '@/infrastructure/services/AuthService';
-import { useQuery } from '@tanstack/react-query';
+import { StockRepository } from '@/infrastructure/repositories/StockRepository';
 import { useDebounce } from '@/presentation/hooks/useDebounce';
+import { useDesignSystem } from '@/design-system/providers/ThemeProvider';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfidenceRing,
+  DeltaBadge,
+  EmptyState,
+  Input,
+  MaterialIcon,
+  Pagination,
+  PriceTag,
+  Select,
+  Skeleton,
+  Table,
+  TBody,
+  TD,
+  TH,
+  THead,
+  Toolbar,
+  ToolbarDivider,
+  ToolbarField,
+  TR,
+  StatGrid,
+  MetricCard,
+  PageHeader,
+} from '@/design-system';
 
-// Initialize services
 const authService = new AuthService();
 const apiClient = new ApiClient(
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000',
-  authService
+  authService,
 );
 const stockRepository = new StockRepository(apiClient);
 
-// Popular stock suggestions for quick access
-const TRENDING_SEARCHES = [
-  { symbol: 'AAPL', name: 'Apple Inc.', icon: '🍎' },
-  { symbol: 'MSFT', name: 'Microsoft', icon: '💻' },
-  { symbol: 'GOOGL', name: 'Alphabet', icon: '🔍' },
-  { symbol: 'AMZN', name: 'Amazon', icon: '📦' },
-  { symbol: 'TSLA', name: 'Tesla', icon: '⚡' },
-  { symbol: 'NVDA', name: 'NVIDIA', icon: '🎮' },
-  { symbol: 'META', name: 'Meta', icon: '👥' },
-  { symbol: 'NFLX', name: 'Netflix', icon: '🎬' },
-];
+const SECTORS = ['All sectors', 'Technology', 'Financials', 'Healthcare', 'Energy', 'Consumer'];
+const CAPS = ['All caps', 'Mega-Cap ($200B+)', 'Large-Cap', 'Mid-Cap', 'Small-Cap'];
+const SENTIMENTS = ['Any sentiment', 'Strong Bull', 'Bullish', 'Neutral', 'Bearish'];
 
-const SECTOR_CATEGORIES = [
-  { name: 'Technology', icon: '💻', color: 'from-blue-500 to-cyan-500' },
-  { name: 'Healthcare', icon: '🏥', color: 'from-emerald-500 to-teal-500' },
-  { name: 'Finance', icon: '🏦', color: 'from-amber-500 to-orange-500' },
-  { name: 'Energy', icon: '⚡', color: 'from-yellow-500 to-red-500' },
-  { name: 'Consumer', icon: '🛒', color: 'from-pink-500 to-rose-500' },
-  { name: 'Industrial', icon: '🏭', color: 'from-slate-500 to-zinc-500' },
-];
+interface ScreenerRow {
+  symbol: string;
+  name: string;
+  sector?: string;
+  price?: number;
+  changePct?: number;
+  marketCap?: number;
+  peRatio?: number;
+  sentiment?: 'Strong Bull' | 'Bullish' | 'Neutral' | 'Bearish';
+  score?: number;
+}
+
+function formatCompact(value?: number): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  if (Math.abs(value) >= 1e12) return `${(value / 1e12).toFixed(2)}T`;
+  if (Math.abs(value) >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
+  if (Math.abs(value) >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
+  return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
+}
 
 export default function StocksPage() {
   useAuth('/login');
   const router = useRouter();
+  const { setDensity } = useDesignSystem();
   const [query, setQuery] = useState('');
-  const [isOpen, setIsOpen] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState(-1);
-  const [recentSearches, setRecentSearches] = useState<string[]>([]);
-  const debouncedQuery = useDebounce(query, 300);
+  const debounced = useDebounce(query, 300);
+  const [page, setPage] = useState(1);
+  const [sector, setSector] = useState(SECTORS[0]);
+  const [cap, setCap] = useState(CAPS[0]);
+  const [sentiment, setSentiment] = useState(SENTIMENTS[0]);
 
-  // Load recent searches from localStorage
-  useEffect(() => {
-    const saved = localStorage.getItem('recentStockSearches');
-    if (saved) {
-      setRecentSearches(JSON.parse(saved));
-    }
-  }, []);
-
-  // Search query
-  const { data: stocks, isLoading } = useQuery<Stock[]>({
-    queryKey: ['stocks', 'search', debouncedQuery],
+  const { data: rows, isLoading } = useQuery<ScreenerRow[]>({
+    queryKey: ['screener', debounced, sector, cap, sentiment, page],
     queryFn: async () => {
-      if (!debouncedQuery || debouncedQuery.length < 1) return [];
-      const response = await stockRepository.search(debouncedQuery, 10);
-      return response;
+      if (debounced) {
+        const results = await stockRepository.search(debounced, 25);
+        return results.map((s) => ({ symbol: s.symbol, name: s.name, sector: s.sector }));
+      }
+      try {
+        const res = await apiClient.instance.get('/market-screener/discover', {
+          params: { limit: 20, sector: sector === 'All sectors' ? undefined : sector.toLowerCase() },
+        });
+        const list = (res.data?.stocks ?? res.data?.results ?? []) as Array<Record<string, unknown>>;
+        return list.map((r) => ({
+          symbol: String(r.symbol ?? ''),
+          name: String(r.name ?? r.symbol ?? ''),
+          sector: r.sector ? String(r.sector) : undefined,
+          price: r.price != null ? Number(r.price) : undefined,
+          changePct: r.change_percent != null ? Number(r.change_percent) : undefined,
+          marketCap: r.market_cap != null ? Number(r.market_cap) : undefined,
+          peRatio: r.pe_ratio != null ? Number(r.pe_ratio) : undefined,
+          sentiment: r.sentiment as ScreenerRow['sentiment'],
+          score: r.score != null ? Number(r.score) : undefined,
+        }));
+      } catch {
+        return [];
+      }
     },
-    enabled: debouncedQuery.length >= 1,
   });
 
-  useEffect(() => {
-    setIsOpen(query.length > 0);
-  }, [query]);
+  const visible = rows ?? [];
+  const totalPages = Math.max(1, Math.ceil(visible.length / 10));
 
-  const handleStockSelect = (symbol: string, name?: string) => {
-    // Save to recent searches
-    const updated = [symbol, ...recentSearches.filter(s => s !== symbol)].slice(0, 5);
-    setRecentSearches(updated);
-    localStorage.setItem('recentStockSearches', JSON.stringify(updated));
-    
-    setQuery('');
-    setIsOpen(false);
-    router.push(`/stocks/${symbol}`);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (!stocks || stocks.length === 0) return;
-
-    switch (e.key) {
-      case 'ArrowDown':
-        e.preventDefault();
-        setSelectedIndex((prev) => (prev < stocks.length - 1 ? prev + 1 : prev));
-        break;
-      case 'ArrowUp':
-        e.preventDefault();
-        setSelectedIndex((prev) => (prev > 0 ? prev - 1 : -1));
-        break;
-      case 'Enter':
-        e.preventDefault();
-        if (selectedIndex >= 0 && stocks[selectedIndex]) {
-          handleStockSelect(stocks[selectedIndex].symbol, stocks[selectedIndex].name);
-        } else if (query.length > 0) {
-          handleStockSelect(query.toUpperCase());
-        }
-        break;
-      case 'Escape':
-        setIsOpen(false);
-        setSelectedIndex(-1);
-        break;
-    }
-  };
+  const insights = useMemo(() => {
+    if (visible.length === 0) return null;
+    const sorted = [...visible].sort((a, b) => (b.changePct ?? 0) - (a.changePct ?? 0));
+    return {
+      topMover: sorted[0],
+      bottomMover: sorted[sorted.length - 1],
+    };
+  }, [visible]);
 
   return (
     <MainLayout>
-      <div className="min-h-[calc(100vh-200px)]">
-        {/* Hero Section with Search */}
-        <div className="relative bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl mx-4 mt-4 mb-8" style={{ overflow: 'visible' }}>
-          {/* Background Pattern */}
-          <div className="absolute inset-0 opacity-10">
-            <div className="absolute inset-0" style={{
-              backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%239C92AC' fill-opacity='0.4'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
-            }} />
-          </div>
-          
-          {/* Gradient Orbs */}
-          <div className="absolute -top-24 -right-24 w-96 h-96 bg-gradient-to-br from-emerald-500/20 to-cyan-500/20 rounded-full blur-3xl" />
-          <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-gradient-to-tr from-violet-500/20 to-fuchsia-500/20 rounded-full blur-3xl" />
-          
-          <div className="relative px-8 py-16 text-center">
-            <div className="inline-flex items-center px-4 py-2 bg-emerald-500/10 border border-emerald-500/20 rounded-full text-emerald-400 text-sm mb-6">
-              <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse mr-2" />
-              Real-time market data
-            </div>
-            
-            <h1 className="text-4xl md:text-5xl font-bold text-white mb-4">
-              Search <span className="bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">Any Stock</span>
-            </h1>
-            <p className="text-lg text-slate-400 mb-8 max-w-2xl mx-auto">
-              Access real-time data, AI-powered analysis, and smart recommendations for thousands of stocks worldwide
-            </p>
+      <PageHeader
+        eyebrow="Smart Engine Overview"
+        title="Equity Screener"
+        subtitle="Analyze 15,000+ global assets using real-time institutional data and predictive AI sentiment modeling."
+        actions={
+          <>
+            <Button variant="outline" leadingIcon="save">
+              Save view
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => setDensity('compact')}
+              leadingIcon="density_small"
+            >
+              Compact density
+            </Button>
+            <Button variant="primary" leadingIcon="add">
+              Create alert
+            </Button>
+          </>
+        }
+      />
 
-            {/* Search Box */}
-            <div className="max-w-2xl mx-auto relative" style={{ zIndex: 1 }}>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-5 flex items-center pointer-events-none">
-                  <svg className="h-6 w-6 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                  </svg>
-                </div>
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setSelectedIndex(-1);
-                  }}
-                  onKeyDown={handleKeyDown}
-                  onFocus={() => setIsOpen(query.length > 0)}
-                  placeholder="Search by symbol or company name (e.g., AAPL, Microsoft)..."
-                  className="w-full pl-14 pr-14 py-5 bg-white/10 backdrop-blur-xl border border-white/10 rounded-2xl text-white placeholder-slate-400 text-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50 transition-all"
-                />
-                {isLoading && (
-                  <div className="absolute inset-y-0 right-0 pr-5 flex items-center">
-                    <div className="animate-spin rounded-full h-6 w-6 border-2 border-emerald-500 border-t-transparent" />
-                  </div>
-                )}
-                {!isLoading && query && (
-                  <button
-                    onClick={() => {
-                      setQuery('');
-                      setIsOpen(false);
-                    }}
-                    className="absolute inset-y-0 right-0 pr-5 flex items-center text-slate-400 hover:text-white transition-colors"
-                  >
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                )}
-              </div>
-
-              {/* Autocomplete Dropdown */}
-              {isOpen && (
-                <div 
-                  className="absolute z-[9999] w-full mt-2 bg-slate-800/95 backdrop-blur-xl border border-slate-700 rounded-2xl shadow-2xl shadow-black/20"
-                  style={{
-                    position: 'absolute',
-                    top: '100%',
-                    left: 0,
-                    right: 0,
-                    maxHeight: '400px',
-                    overflowY: 'auto',
-                    overflowX: 'hidden',
-                  }}
-                >
-                  {stocks && stocks.length > 0 ? (
-                    <div className="py-1">
-                      {stocks.map((stock, index) => (
-                        <div
-                          key={`${stock.symbol}-${index}`}
-                          onClick={() => handleStockSelect(stock.symbol, stock.name)}
-                          className={`px-5 py-4 cursor-pointer transition-all ${
-                            index === selectedIndex 
-                              ? 'bg-emerald-500/20 border-l-2 border-emerald-500' 
-                              : 'hover:bg-slate-700/50 border-l-2 border-transparent'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center space-x-4 flex-1 min-w-0">
-                              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-slate-700 to-slate-600 flex items-center justify-center flex-shrink-0">
-                                <span className="text-lg font-bold text-white">{stock.symbol.slice(0, 2)}</span>
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <div className="font-semibold text-white text-lg truncate">{stock.symbol}</div>
-                                <div className="text-sm text-slate-400 truncate">{stock.name}</div>
-                              </div>
-                            </div>
-                            <div className="text-right flex-shrink-0 ml-4">
-                              {stock.exchange && (
-                                <div className="text-xs text-slate-500 bg-slate-700/50 px-2 py-1 rounded-lg whitespace-nowrap">{stock.exchange}</div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : query.length > 0 && !isLoading ? (
-                    <div className="px-5 py-8 text-center">
-                      <div className="text-4xl mb-3">🔍</div>
-                      <div className="text-slate-400">No stocks found for "{query}"</div>
-                      <div className="text-sm text-slate-500 mt-2">Try a different symbol or company name</div>
-                    </div>
-                  ) : null}
-                </div>
-              )}
-            </div>
-
-            {/* Quick Stats */}
-            <div className="flex justify-center items-center space-x-8 mt-8 text-sm">
-              <div className="flex items-center text-slate-400">
-                <svg className="w-5 h-5 mr-2 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                </svg>
-                <span>10,000+ Stocks</span>
-              </div>
-              <div className="flex items-center text-slate-400">
-                <svg className="w-5 h-5 mr-2 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                </svg>
-                <span>AI Analysis</span>
-              </div>
-              <div className="flex items-center text-slate-400">
-                <svg className="w-5 h-5 mr-2 text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span>Real-time Data</span>
-              </div>
-            </div>
-          </div>
+      {/* Filters */}
+      <Toolbar className="mt-md">
+        <ToolbarField label="Search">
+          <Input
+            leadingIcon="search"
+            placeholder="Filter by symbol or name"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
+          />
+        </ToolbarField>
+        <ToolbarField label="Sector">
+          <Select value={sector} onChange={(e) => setSector(e.target.value)}>
+            {SECTORS.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </Select>
+        </ToolbarField>
+        <ToolbarField label="Market cap">
+          <Select value={cap} onChange={(e) => setCap(e.target.value)}>
+            {CAPS.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </Select>
+        </ToolbarField>
+        <ToolbarField label="AI sentiment">
+          <Select value={sentiment} onChange={(e) => setSentiment(e.target.value)}>
+            {SENTIMENTS.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </Select>
+        </ToolbarField>
+        <ToolbarDivider />
+        <div className="flex items-center gap-sm ml-auto">
+          <Button variant="secondary" leadingIcon="tune">
+            Advanced
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setQuery('');
+              setSector(SECTORS[0]);
+              setCap(CAPS[0]);
+              setSentiment(SENTIMENTS[0]);
+              setPage(1);
+            }}
+          >
+            Clear all
+          </Button>
         </div>
+      </Toolbar>
 
-        {/* Recent Searches */}
-        {recentSearches.length > 0 && (
-          <div className="px-4 mb-8">
-            <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
-              <svg className="w-5 h-5 mr-2 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              Recent Searches
-            </h2>
-            <div className="flex flex-wrap gap-2">
-              {recentSearches.map((symbol) => (
-                <button
-                  key={symbol}
-                  onClick={() => handleStockSelect(symbol)}
-                  className="px-4 py-2 bg-white border border-gray-200 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-all shadow-sm"
+      {/* Table */}
+      <Card variant="glass" padded={false} className="mt-md p-0 overflow-hidden">
+        {isLoading ? (
+          <div className="p-md">
+            <Skeleton className="h-9 w-full mb-2" />
+            <Skeleton className="h-9 w-full mb-2" />
+            <Skeleton className="h-9 w-full mb-2" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        ) : visible.length > 0 ? (
+          <Table>
+            <THead>
+              <TR>
+                <TH>Ticker</TH>
+                <TH className="text-right">Price</TH>
+                <TH className="text-right">24h Change</TH>
+                <TH className="text-right">Market Cap</TH>
+                <TH className="text-right">P/E</TH>
+                <TH>AI Sentiment</TH>
+                <TH className="text-center">Score</TH>
+                <TH className="text-right" />
+              </TR>
+            </THead>
+            <TBody>
+              {visible.slice((page - 1) * 10, page * 10).map((row) => (
+                <TR
+                  key={row.symbol}
+                  className="cursor-pointer"
+                  onClick={() => router.push(`/stocks/${row.symbol}`)}
                 >
-                  {symbol}
-                </button>
+                  <TD>
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-lg bg-surface-container-high text-primary font-bold flex items-center justify-center text-[11px]">
+                        {row.symbol.slice(0, 4)}
+                      </div>
+                      <div>
+                        <div className="text-on-surface font-semibold num">{row.symbol}</div>
+                        <div className="text-label-md text-on-surface-variant">
+                          {row.sector ?? row.name}
+                        </div>
+                      </div>
+                    </div>
+                  </TD>
+                  <TD className="text-right">
+                    {row.price != null ? <PriceTag value={row.price} /> : '—'}
+                  </TD>
+                  <TD className="text-right">
+                    {row.changePct != null ? <DeltaBadge value={row.changePct} /> : '—'}
+                  </TD>
+                  <TD className="text-right num text-on-surface-variant">
+                    {formatCompact(row.marketCap)}
+                  </TD>
+                  <TD className="text-right num text-on-surface-variant">
+                    {row.peRatio ? row.peRatio.toFixed(1) : '—'}
+                  </TD>
+                  <TD>
+                    {row.sentiment ? (
+                      <Badge
+                        tone={
+                          row.sentiment.includes('Bull')
+                            ? 'success'
+                            : row.sentiment === 'Bearish'
+                              ? 'danger'
+                              : 'neutral'
+                        }
+                        icon={
+                          row.sentiment.includes('Bull')
+                            ? 'trending_up'
+                            : row.sentiment === 'Bearish'
+                              ? 'trending_down'
+                              : 'horizontal_rule'
+                        }
+                      >
+                        {row.sentiment}
+                      </Badge>
+                    ) : (
+                      <span className="text-on-surface-variant">—</span>
+                    )}
+                  </TD>
+                  <TD className="text-center">
+                    {row.score != null ? <ConfidenceRing value={row.score} size="sm" /> : '—'}
+                  </TD>
+                  <TD className="text-right">
+                    <MaterialIcon name="chevron_right" className="text-on-surface-variant" />
+                  </TD>
+                </TR>
               ))}
-              <button
-                onClick={() => {
-                  setRecentSearches([]);
-                  localStorage.removeItem('recentStockSearches');
-                }}
-                className="px-4 py-2 text-sm text-gray-400 hover:text-gray-600 transition-colors"
-              >
-                Clear
-              </button>
-            </div>
+            </TBody>
+          </Table>
+        ) : (
+          <div className="p-md">
+            <EmptyState
+              icon="search_off"
+              title="No results"
+              description="Adjust your filters or search query to discover matching equities."
+            />
           </div>
         )}
-
-        {/* Trending Stocks */}
-        <div className="px-4 mb-8">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
-            <svg className="w-5 h-5 mr-2 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z" />
-            </svg>
-            Trending Stocks
-          </h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {TRENDING_SEARCHES.map((stock) => (
-              <button
-                key={stock.symbol}
-                onClick={() => handleStockSelect(stock.symbol, stock.name)}
-                className="group relative p-4 bg-white border border-gray-200 rounded-2xl hover:border-emerald-300 hover:shadow-lg hover:shadow-emerald-500/10 transition-all text-left overflow-hidden"
-              >
-                <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-emerald-500/5 to-cyan-500/5 rounded-full -translate-y-8 translate-x-8 group-hover:scale-150 transition-transform duration-500" />
-                <div className="relative">
-                  <div className="text-2xl mb-2">{stock.icon}</div>
-                  <div className="font-bold text-gray-900 text-lg">{stock.symbol}</div>
-                  <div className="text-sm text-gray-500 truncate">{stock.name}</div>
-                </div>
-              </button>
-            ))}
+        {visible.length > 0 ? (
+          <div className="px-md py-3 flex justify-between items-center border-t border-glass-border">
+            <span className="text-label-md text-on-surface-variant">
+              Showing {(page - 1) * 10 + 1}–{Math.min(page * 10, visible.length)} of{' '}
+              {visible.length}
+            </span>
+            <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
           </div>
-        </div>
+        ) : null}
+      </Card>
 
-        {/* Explore by Sector */}
-        <div className="px-4 mb-8">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4 flex items-center">
-            <svg className="w-5 h-5 mr-2 text-violet-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
-            </svg>
-            Explore by Sector
-          </h2>
-          <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
-            {SECTOR_CATEGORIES.map((sector) => (
-              <button
-                key={sector.name}
-                onClick={() => {
-                  setQuery(sector.name);
-                  setIsOpen(true);
-                }}
-                className={`group p-4 rounded-2xl bg-gradient-to-br ${sector.color} text-white text-center hover:scale-105 transition-transform shadow-lg`}
-              >
-                <div className="text-3xl mb-2">{sector.icon}</div>
-                <div className="text-sm font-medium opacity-90">{sector.name}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* How It Works */}
-        <div className="px-4 mb-8">
-          <div className="bg-gradient-to-br from-slate-50 to-slate-100 rounded-3xl p-8">
-            <h2 className="text-xl font-bold text-gray-900 mb-6 text-center">How It Works</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="text-center">
-                <div className="w-16 h-16 mx-auto mb-4 bg-gradient-to-br from-emerald-500 to-cyan-500 rounded-2xl flex items-center justify-center text-white text-2xl shadow-lg shadow-emerald-500/30">
-                  1
-                </div>
-                <h3 className="font-semibold text-gray-900 mb-2">Search Any Stock</h3>
-                <p className="text-sm text-gray-500">Type any symbol or company name to find stocks from global markets</p>
-              </div>
-              <div className="text-center">
-                <div className="w-16 h-16 mx-auto mb-4 bg-gradient-to-br from-violet-500 to-fuchsia-500 rounded-2xl flex items-center justify-center text-white text-2xl shadow-lg shadow-violet-500/30">
-                  2
-                </div>
-                <h3 className="font-semibold text-gray-900 mb-2">Get AI Analysis</h3>
-                <p className="text-sm text-gray-500">Our AI automatically analyzes the stock when you view its details</p>
-              </div>
-              <div className="text-center">
-                <div className="w-16 h-16 mx-auto mb-4 bg-gradient-to-br from-amber-500 to-orange-500 rounded-2xl flex items-center justify-center text-white text-2xl shadow-lg shadow-amber-500/30">
-                  3
-                </div>
-                <h3 className="font-semibold text-gray-900 mb-2">Make Decisions</h3>
-                <p className="text-sm text-gray-500">Get smart BUY/HOLD/SELL recommendations based on analysis</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* AI insights bento */}
+      {insights ? (
+        <StatGrid columns={3} className="mt-md">
+          <MetricCard
+            label="Top Momentum"
+            value={`${insights.topMover.symbol}`}
+            deltaPct={insights.topMover.changePct ?? 0}
+            hint={insights.topMover.name}
+            accent="success"
+          />
+          <MetricCard
+            label="Bottom Mover"
+            value={`${insights.bottomMover.symbol}`}
+            deltaPct={insights.bottomMover.changePct ?? 0}
+            hint={insights.bottomMover.name}
+            accent="danger"
+          />
+          <MetricCard
+            label="Precision Engine"
+            value="DCA Phase"
+            hint="5% allocation increase suggested in semi-conductors"
+            accent="ai"
+          />
+        </StatGrid>
+      ) : null}
     </MainLayout>
   );
 }

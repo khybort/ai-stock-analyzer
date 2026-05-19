@@ -1,0 +1,6 @@
+/* Single import surface for the design-system tokens. */
+@import './colors.css';
+@import './typography.css';
+@import './spacing.css';
+@import './effects.css';
+@import './motion.css';

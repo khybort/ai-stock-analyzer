@@ -1,9 +1,15 @@
 'use client';
 import { useEffect, useRef } from 'react';
-import { createChart, ColorType, AreaSeries, IChartApi } from 'lightweight-charts';
+import { createChart, AreaSeries, type IChartApi, type ISeriesApi } from 'lightweight-charts';
+import {
+  lightweightChartTheme,
+  lightweightAreaSeriesTheme,
+  readChartTokens,
+  watchTheme,
+} from '@/design-system/charts';
 
 export interface ChartDataPoint {
-  time: string;   // 'YYYY-MM-DD'
+  time: string; // 'YYYY-MM-DD'
   value: number;
 }
 
@@ -14,35 +20,35 @@ interface LightweightChartProps {
   className?: string;
 }
 
+function direction(data: ChartDataPoint[]): 'up' | 'down' | 'flat' {
+  if (data.length < 2) return 'flat';
+  const first = data[0].value;
+  const last = data[data.length - 1].value;
+  if (last > first) return 'up';
+  if (last < first) return 'down';
+  return 'flat';
+}
+
 export function LightweightChart({ data, height = 300, title, className }: LightweightChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<'Area'> | null>(null);
 
   useEffect(() => {
     if (!containerRef.current || data.length === 0) return;
 
+    const tokens = readChartTokens();
+    const dir = direction(data);
+
     const chart = createChart(containerRef.current, {
-      layout: {
-        background: { type: ColorType.Solid, color: '#ffffff' },
-        textColor: '#6b7280',
-      },
-      grid: {
-        vertLines: { color: '#f3f4f6' },
-        horzLines: { color: '#f3f4f6' },
-      },
+      ...lightweightChartTheme(tokens),
       width: containerRef.current.clientWidth,
       height,
     });
 
     chartRef.current = chart;
-
-    const areaSeries = chart.addSeries(AreaSeries, {
-      lineColor: '#0ea5e9',
-      topColor: 'rgba(14, 165, 233, 0.2)',
-      bottomColor: 'rgba(14, 165, 233, 0)',
-      lineWidth: 2,
-    });
-
+    const areaSeries = chart.addSeries(AreaSeries, lightweightAreaSeriesTheme(tokens, dir));
+    seriesRef.current = areaSeries;
     areaSeries.setData(data);
     chart.timeScale().fitContent();
 
@@ -51,11 +57,17 @@ export function LightweightChart({ data, height = 300, title, className }: Light
         chart.resize(containerRef.current.clientWidth, height);
       }
     };
-
     window.addEventListener('resize', handleResize);
+
+    // Re-theme on theme/density/brand change.
+    const unwatch = watchTheme((next) => {
+      chart.applyOptions(lightweightChartTheme(next));
+      areaSeries.applyOptions(lightweightAreaSeriesTheme(next, dir));
+    });
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      unwatch();
       chart.remove();
     };
   }, [data, height]);
@@ -63,15 +75,15 @@ export function LightweightChart({ data, height = 300, title, className }: Light
   if (data.length === 0) {
     return (
       <div className={className}>
-        {title && <h2 className="text-xl font-semibold text-gray-900 mb-4">{title}</h2>}
-        <p className="text-gray-500 text-center py-8">No historical data available</p>
+        {title && <h2 className="text-headline-sm text-on-surface mb-md">{title}</h2>}
+        <p className="text-on-surface-variant text-center py-lg">No historical data available</p>
       </div>
     );
   }
 
   return (
     <div className={className}>
-      {title && <h2 className="text-xl font-semibold text-gray-900 mb-4">{title}</h2>}
+      {title && <h2 className="text-headline-sm text-on-surface mb-md">{title}</h2>}
       <div
         ref={containerRef}
         data-testid="lightweight-chart-container"
