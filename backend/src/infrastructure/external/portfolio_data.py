@@ -669,10 +669,14 @@ class DynamicPortfolioService:
         company_info = await self.sec_client.get_company_filings(cik)
         company_name = company_info.get("name", investor_name or f"CIK {cik}")
 
-        # CUSIP → ticker symbol mapping for every holding (not just top 15).
-        # The symbol drives the clickable link to /stocks/<symbol> in the UI,
-        # so we MUST assign it even if real-time price enrichment fails.
-        all_cusips = [h.get("cusip", "") for h in holdings if h.get("cusip")]
+        # CUSIP → ticker symbol mapping. The symbol drives the clickable
+        # link to /stocks/<symbol> in the UI. Cap mapping to top-15
+        # holdings (sorted by weight) to keep OpenFIGI's 25 req/min
+        # quota usable across our 20+ investor universe — beyond top 15
+        # the holdings only appear in the detail modal, where a missing
+        # link is acceptable.
+        cusip_lookup_holdings = holdings[:15]
+        all_cusips = [h.get("cusip", "") for h in cusip_lookup_holdings if h.get("cusip")]
         symbols = await self._cusip_to_symbols(all_cusips) if all_cusips else {}
 
         for holding in holdings:
@@ -819,10 +823,12 @@ class DynamicPortfolioService:
         ``status="unavailable"`` so the UI can render a placeholder with a
         retry button instead of silently dropping the row.
         """
-        # 9 widely-followed 13F filers — every CIK verified against SEC
-        # submissions API so the displayed manager always matches the
+        # 25 widely-followed 13F filers — every CIK was verified against
+        # the SEC submissions API (real fund name + at least one recent
+        # 13F-HR filing) so the displayed manager always matches the
         # actual filer (mismatches cause UX confusion).
         famous_investors = [
+            # Original 9
             {"cik": "0001067983", "name": "Berkshire Hathaway", "manager": "Warren Buffett"},
             {"cik": "0001350694", "name": "Bridgewater Associates", "manager": "Ray Dalio"},
             {"cik": "0001649339", "name": "Scion Asset Management", "manager": "Michael Burry"},
@@ -832,6 +838,23 @@ class DynamicPortfolioService:
             {"cik": "0001656456", "name": "Appaloosa", "manager": "David Tepper"},
             {"cik": "0001697748", "name": "ARK Investment Management", "manager": "Cathie Wood"},
             {"cik": "0001167483", "name": "Tiger Global Management", "manager": "Chase Coleman"},
+            # Added — verified against SEC EDGAR
+            {"cik": "0001412093", "name": "Icahn Capital", "manager": "Carl Icahn"},
+            {"cik": "0001040273", "name": "Third Point", "manager": "Daniel Loeb"},
+            {"cik": "0001061165", "name": "Lone Pine Capital", "manager": "Stephen Mandel"},
+            {"cik": "0000949509", "name": "Oaktree Capital Management", "manager": "Howard Marks"},
+            {"cik": "0001079114", "name": "Greenlight Capital", "manager": "David Einhorn"},
+            {"cik": "0001423053", "name": "Citadel Advisors", "manager": "Ken Griffin"},
+            {"cik": "0001035674", "name": "Paulson & Co.", "manager": "John Paulson"},
+            {"cik": "0001037389", "name": "Renaissance Technologies", "manager": "Jim Simons"},
+            {"cik": "0000807985", "name": "Southeastern Asset Mgmt (Longleaf)", "manager": "Mason Hawkins"},
+            {"cik": "0001173334", "name": "Pabrai Investment Funds", "manager": "Mohnish Pabrai"},
+            {"cik": "0001709323", "name": "Himalaya Capital", "manager": "Li Lu"},
+            {"cik": "0001536411", "name": "Duquesne Family Office", "manager": "Stanley Druckenmiller"},
+            {"cik": "0001179392", "name": "Two Sigma Investments", "manager": "John Overdeck & David Siegel"},
+            {"cik": "0001056831", "name": "Fairholme Capital Management", "manager": "Bruce Berkowitz"},
+            {"cik": "0001106500", "name": "Joho Capital", "manager": "Robert Karr"},
+            {"cik": "0001553733", "name": "Brave Warrior Advisors", "manager": "Glenn Greenberg"},
         ]
 
         # Popular broad-market + thematic ETFs.
