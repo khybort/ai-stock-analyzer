@@ -68,6 +68,7 @@ def _mark_dead_processes(sender=None, **kwargs):
     """
     try:
         from prometheus_client import multiprocess
+
         multiprocess.mark_process_dead(os.getpid())
     except Exception:
         pass

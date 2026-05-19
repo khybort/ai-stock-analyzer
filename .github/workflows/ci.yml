@@ -108,6 +108,7 @@ jobs:
       
       - name: Run integration tests
         working-directory: ./backend
+        if: hashFiles('backend/tests/integration/**/*.py') != ''
         run: |
           pytest tests/integration/ -v -m integration --cov=src --cov-append --cov-report=xml --cov-report=term-missing
         env:
