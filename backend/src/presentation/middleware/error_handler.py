@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 class AppException(Exception):
     """Base application exception"""
+
     def __init__(self, message: str, status_code: int = status.HTTP_500_INTERNAL_SERVER_ERROR):
         self.message = message
         self.status_code = status_code
@@ -19,30 +20,35 @@ class AppException(Exception):
 
 class NotFoundError(AppException):
     """Resource not found exception"""
+
     def __init__(self, message: str = "Resource not found"):
         super().__init__(message, status.HTTP_404_NOT_FOUND)
 
 
 class UnauthorizedError(AppException):
     """Unauthorized exception"""
+
     def __init__(self, message: str = "Unauthorized"):
         super().__init__(message, status.HTTP_401_UNAUTHORIZED)
 
 
 class ForbiddenError(AppException):
     """Forbidden exception"""
+
     def __init__(self, message: str = "Forbidden"):
         super().__init__(message, status.HTTP_403_FORBIDDEN)
 
 
 class ValidationError(AppException):
     """Validation exception"""
+
     def __init__(self, message: str = "Validation error"):
         super().__init__(message, status.HTTP_400_BAD_REQUEST)
 
 
 class RateLimitError(AppException):
     """Rate limit exceeded exception"""
+
     def __init__(self, message: str = "Rate limit exceeded", retry_after: int = None):
         super().__init__(message, status.HTTP_429_TOO_MANY_REQUESTS)
         self.retry_after = retry_after
@@ -50,6 +56,7 @@ class RateLimitError(AppException):
 
 class ServiceUnavailableError(AppException):
     """Service unavailable exception"""
+
     def __init__(self, message: str = "Service temporarily unavailable", service: str = None):
         super().__init__(message, status.HTTP_503_SERVICE_UNAVAILABLE)
         self.service = service
@@ -57,6 +64,7 @@ class ServiceUnavailableError(AppException):
 
 class ConflictError(AppException):
     """Resource conflict exception"""
+
     def __init__(self, message: str = "Resource conflict"):
         super().__init__(message, status.HTTP_409_CONFLICT)
 
@@ -68,19 +76,19 @@ async def exception_handler(request: Request, exc: Exception):
             "error": exc.message,
             "status_code": exc.status_code,
         }
-        
+
         # Add specific fields for certain exception types
         if isinstance(exc, RateLimitError) and exc.retry_after:
             response_content["retry_after"] = exc.retry_after
-        
+
         if isinstance(exc, ServiceUnavailableError) and exc.service:
             response_content["service"] = exc.service
-        
+
         return JSONResponse(
             status_code=exc.status_code,
             content=response_content,
         )
-    
+
     # Log the exception with context
     logger.exception(
         f"Unhandled exception in {request.method} {request.url.path}: {exc}",
@@ -88,15 +96,15 @@ async def exception_handler(request: Request, exc: Exception):
             "path": request.url.path,
             "method": request.method,
             "user_id": getattr(request.state, "user_id", None),
-        }
+        },
     )
-    
+
     # Return more detailed error in development/debug mode
     error_message = str(exc) if str(exc) else "Internal server error"
-    
+
     # Check for common error patterns and provide helpful hints
     error_lower = error_message.lower()
-    
+
     # LLM/Model errors
     if any(keyword in error_lower for keyword in ["llm", "model", "openai", "anthropic", "gemini"]):
         return JSONResponse(
@@ -108,7 +116,7 @@ async def exception_handler(request: Request, exc: Exception):
                 "hint": "Please configure an LLM API key in Settings, or verify the system ANTHROPIC_API_KEY is set.",
             },
         )
-    
+
     # Database errors
     if any(keyword in error_lower for keyword in ["database", "connection", "postgres", "sql"]):
         return JSONResponse(
@@ -119,7 +127,7 @@ async def exception_handler(request: Request, exc: Exception):
                 "status_code": status.HTTP_503_SERVICE_UNAVAILABLE,
             },
         )
-    
+
     # External API errors
     if any(keyword in error_lower for keyword in ["yahoo", "finance", "api", "timeout", "network"]):
         return JSONResponse(
@@ -130,13 +138,15 @@ async def exception_handler(request: Request, exc: Exception):
                 "status_code": status.HTTP_502_BAD_GATEWAY,
             },
         )
-    
+
     # Generic server error
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={
             "error": "Internal server error",
-            "details": error_message if settings.DEBUG else "An unexpected error occurred. Please try again later.",
+            "details": error_message
+            if settings.DEBUG
+            else "An unexpected error occurred. Please try again later.",
             "status_code": status.HTTP_500_INTERNAL_SERVER_ERROR,
         },
     )
@@ -167,7 +177,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         if "ctx" in error:
             serializable_error["ctx"] = {k: str(v) for k, v in error["ctx"].items()}
         serializable_errors.append(serializable_error)
-    
+
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={
@@ -176,4 +186,3 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "status_code": status.HTTP_422_UNPROCESSABLE_ENTITY,
         },
     )
-

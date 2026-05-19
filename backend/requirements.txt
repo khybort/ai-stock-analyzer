@@ -39,6 +39,9 @@ yfinance==0.2.66
 pandas==2.1.3
 numpy==1.26.2
 
+# Backtesting (used by backtesting_service.py)
+backtesting==0.3.3
+
 # LLM Integration
 openai==1.51.0
 anthropic==0.39.0
