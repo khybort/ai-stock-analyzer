@@ -3,7 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from sqlalchemy.orm import declarative_base
 from src.config import settings
 
-# Create async engine
+# Neon's pooled endpoint runs PgBouncer in transaction mode, which is
+# incompatible with asyncpg's prepared-statement cache (statements live on
+# the server connection that PgBouncer rotates between requests). Disabling
+# the cache is also harmless against non-pooled Postgres, so we always set
+# it. pool_recycle keeps connections fresh across Neon's compute auto-suspend.
 engine = create_async_engine(
     settings.DATABASE_URL,
     echo=settings.DATABASE_ECHO,
@@ -11,6 +15,8 @@ engine = create_async_engine(
     pool_pre_ping=True,
     pool_size=10,
     max_overflow=20,
+    pool_recycle=300,
+    connect_args={"statement_cache_size": 0},
 )
 
 # Create session factory

@@ -59,6 +59,7 @@ async def run_migrations_online() -> None:
         database_url,
         poolclass=pool.NullPool,
         future=True,
+        connect_args={"statement_cache_size": 0},  # Neon pooler compatibility
     )
 
     async with connectable.connect() as connection:
