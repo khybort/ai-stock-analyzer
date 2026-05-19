@@ -73,7 +73,9 @@ jobs:
         run: npm install --global @railway/cli
 
       - name: Deploy ${{ matrix.service }}
-        working-directory: ./backend
+        # Upload from repo root so the Dockerfile's COPY backend/... paths
+        # resolve correctly. The root railway.json points dockerfilePath at
+        # backend/Dockerfile.
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: railway up --service "${{ matrix.service }}" --detach
