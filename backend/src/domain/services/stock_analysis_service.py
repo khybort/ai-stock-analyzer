@@ -2,8 +2,7 @@
 from decimal import Decimal
 from typing import Any, Dict
 
-from src.domain.entities.analysis import Analysis, AnalysisType
-from src.domain.entities.stock import Stock
+from src.domain.entities.analysis import AnalysisType
 from src.domain.repositories.analysis_repository import IAnalysisRepository
 
 

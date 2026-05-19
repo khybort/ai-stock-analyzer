@@ -1,6 +1,5 @@
 """Recommendation repository interface"""
 from abc import ABC, abstractmethod
-from datetime import datetime
 from decimal import Decimal
 from typing import List, Optional
 
@@ -13,12 +12,10 @@ class IRecommendationRepository(ABC):
     @abstractmethod
     async def create(self, recommendation: Recommendation) -> Recommendation:
         """Create a new recommendation"""
-        pass
 
     @abstractmethod
     async def get_by_id(self, recommendation_id: int) -> Optional[Recommendation]:
         """Get recommendation by ID"""
-        pass
 
     @abstractmethod
     async def get_by_user_id(
@@ -28,7 +25,6 @@ class IRecommendationRepository(ABC):
         min_score: Optional[Decimal] = None,
     ) -> List[Recommendation]:
         """Get recommendations for a user"""
-        pass
 
     @abstractmethod
     async def get_by_stock_id(
@@ -38,7 +34,6 @@ class IRecommendationRepository(ABC):
         limit: int = 10,
     ) -> List[Recommendation]:
         """Get recommendations for a stock"""
-        pass
 
     @abstractmethod
     async def get_by_type(
@@ -48,7 +43,6 @@ class IRecommendationRepository(ABC):
         limit: int = 10,
     ) -> List[Recommendation]:
         """Get recommendations by type"""
-        pass
 
     @abstractmethod
     async def get_top_recommendations(
@@ -58,7 +52,6 @@ class IRecommendationRepository(ABC):
         min_confidence: Optional[Decimal] = None,
     ) -> List[Recommendation]:
         """Get top recommendations for user"""
-        pass
 
     @abstractmethod
     async def get_latest_by_stock(
@@ -67,9 +60,7 @@ class IRecommendationRepository(ABC):
         user_id: Optional[int] = None,
     ) -> Optional[Recommendation]:
         """Get latest recommendation for stock"""
-        pass
 
     @abstractmethod
     async def update(self, recommendation: Recommendation) -> Recommendation:
         """Update recommendation"""
-        pass

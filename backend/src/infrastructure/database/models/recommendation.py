@@ -1,7 +1,7 @@
 """Recommendation database model"""
 from sqlalchemy import Column, DateTime
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import ForeignKey, Index, Integer, Numeric, String, Text
+from sqlalchemy import ForeignKey, Index, Integer, Numeric, Text
 from sqlalchemy.sql import func
 
 from src.domain.entities.recommendation import RecommendationType

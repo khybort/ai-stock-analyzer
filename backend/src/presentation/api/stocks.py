@@ -1,23 +1,17 @@
 """Stock endpoints"""
 import statistics
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.application.dtos.stock import (
-    StockListResponse,
-    StockPriceResponse,
-    StockResponse,
-    StockSearchRequest,
-)
+from src.application.dtos.stock import StockListResponse, StockPriceResponse, StockResponse
 from src.application.use_cases.fetch_stock_data_use_case import FetchStockDataUseCase
 from src.infrastructure.cache.redis_cache import cache
 from src.infrastructure.database.base import get_db
 from src.infrastructure.database.repositories.stock_repository import StockRepository
-from src.infrastructure.database.repositories.user_repository import UserRepository
 from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.presentation.middleware.auth import get_current_user
 

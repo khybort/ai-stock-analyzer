@@ -169,8 +169,6 @@ class RecommendationEngine:
     ) -> Optional[Recommendation]:
         """Update recommendation for stock based on latest analysis"""
         # Get latest analysis from analysis repository
-        from src.domain.entities.analysis import AnalysisType
-        from src.domain.repositories.analysis_repository import IAnalysisRepository
 
         # This method would need analysis repository injected
         # For now, return None - recommendation is generated automatically

@@ -1,5 +1,4 @@
 """Schedule endpoints"""
-from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status

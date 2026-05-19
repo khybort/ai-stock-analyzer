@@ -8,7 +8,6 @@ import logging
 import re
 import xml.etree.ElementTree as ET
 from datetime import datetime
-from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 import aiohttp

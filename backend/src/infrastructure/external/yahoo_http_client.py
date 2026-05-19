@@ -6,13 +6,11 @@ periodic API changes).
 """
 import asyncio
 import logging
-from datetime import datetime, timedelta
-from decimal import Decimal
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import aiohttp
 
-from src.domain.entities.stock import Stock, StockPrice
 from src.domain.repositories.stock_data_client import IStockDataClient
 
 logger = logging.getLogger(__name__)
@@ -343,7 +341,7 @@ class YahooHTTPClient(IStockDataClient):
         if data:
             result = data.get("chart", {}).get("result", [])
             if result:
-                meta = result[0].get("meta", {})
+                result[0].get("meta", {})
                 quote = result[0].get("indicators", {}).get("quote", [{}])[0]
 
                 close_prices = quote.get("close", [])

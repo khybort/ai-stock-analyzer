@@ -325,7 +325,7 @@ async def get_context(request) -> dict:
     """Get GraphQL context"""
     async for db in get_db():
         # Authenticate user
-        from strawberry.types import Info
+        pass
 
         from src.presentation.graphql.middleware.auth import authenticate_graphql_request
 

@@ -1,6 +1,5 @@
 """Technical analysis service for calculating indicators"""
 import math
-from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 

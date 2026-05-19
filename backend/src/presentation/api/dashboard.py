@@ -1,5 +1,4 @@
 """Dashboard endpoints"""
-from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -90,7 +89,7 @@ async def get_dashboard_stats(
     all_analyses = await analysis_repo.get_by_user_id(user_id, limit=1000, offset=0)
 
     # Calculate stats
-    from datetime import datetime, timedelta
+    from datetime import datetime
 
     today = datetime.utcnow().date()
     analyses_today = len([a for a in all_analyses if a.created_at.date() == today])
@@ -99,7 +98,7 @@ async def get_dashboard_stats(
     completed_analyses = [a for a in all_analyses if a.confidence is not None]
     average_confidence = None
     if completed_analyses:
-        from decimal import Decimal
+        pass
 
         total_confidence = sum(a.confidence for a in completed_analyses)
         average_confidence = total_confidence / len(completed_analyses)

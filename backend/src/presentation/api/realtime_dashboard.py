@@ -1,13 +1,12 @@
 """Real-time dashboard endpoints"""
 import asyncio
-import json
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
-from src.infrastructure.database.base import AsyncSessionLocal, get_db
+from src.infrastructure.database.base import get_db
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.recommendation_repository import (
     RecommendationRepository,

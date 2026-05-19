@@ -1,7 +1,7 @@
 """Real-time dashboard data service"""
 import logging
-from datetime import datetime, timedelta
-from typing import Any, Dict, List
+from datetime import datetime
+from typing import Any, Dict
 
 from src.infrastructure.cache.redis_cache import cache
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository

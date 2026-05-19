@@ -7,11 +7,8 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.infrastructure.database.base import get_db
 from src.infrastructure.logging.loki_client import loki_client
-from src.presentation.middleware.auth import get_current_user
 from src.presentation.middleware.role_based_auth import require_admin
 
 logger = logging.getLogger(__name__)

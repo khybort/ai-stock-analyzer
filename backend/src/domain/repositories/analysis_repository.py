@@ -12,12 +12,10 @@ class IAnalysisRepository(ABC):
     @abstractmethod
     async def create(self, analysis: Analysis) -> Analysis:
         """Create a new analysis"""
-        pass
 
     @abstractmethod
     async def get_by_id(self, analysis_id: int) -> Optional[Analysis]:
         """Get analysis by ID"""
-        pass
 
     @abstractmethod
     async def get_by_stock_id(
@@ -27,7 +25,6 @@ class IAnalysisRepository(ABC):
         offset: int = 0,
     ) -> List[Analysis]:
         """Get analyses for a stock"""
-        pass
 
     @abstractmethod
     async def get_by_user_id(
@@ -37,7 +34,6 @@ class IAnalysisRepository(ABC):
         offset: int = 0,
     ) -> List[Analysis]:
         """Get analyses for a user"""
-        pass
 
     @abstractmethod
     async def get_by_status(
@@ -46,7 +42,6 @@ class IAnalysisRepository(ABC):
         limit: int = 100,
     ) -> List[Analysis]:
         """Get analyses by status"""
-        pass
 
     @abstractmethod
     async def get_by_type(
@@ -56,12 +51,10 @@ class IAnalysisRepository(ABC):
         limit: int = 10,
     ) -> List[Analysis]:
         """Get analyses by type"""
-        pass
 
     @abstractmethod
     async def update(self, analysis: Analysis) -> Analysis:
         """Update analysis"""
-        pass
 
     @abstractmethod
     async def get_latest_by_stock(
@@ -70,7 +63,6 @@ class IAnalysisRepository(ABC):
         analysis_type: Optional[AnalysisType] = None,
     ) -> Optional[Analysis]:
         """Get latest analysis for stock"""
-        pass
 
     @abstractmethod
     async def count_by_user(
@@ -80,4 +72,3 @@ class IAnalysisRepository(ABC):
         end_date: Optional[datetime] = None,
     ) -> int:
         """Count analyses for user in date range"""
-        pass

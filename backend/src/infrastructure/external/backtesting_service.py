@@ -12,7 +12,6 @@ Key conventions from backtesting.py:
 from __future__ import annotations
 
 import logging
-from datetime import date
 from typing import Any, Dict, List
 
 import numpy as np
@@ -55,7 +54,7 @@ class _RSI(Strategy):
     oversold: int = 30
 
     def init(self) -> None:
-        close = pd.Series(self.data.Close)
+        pd.Series(self.data.Close)
 
         def _rsi(prices: np.ndarray, n: int) -> np.ndarray:
             s = pd.Series(prices)

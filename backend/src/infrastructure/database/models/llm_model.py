@@ -1,7 +1,7 @@
 """LLM model database model"""
 from sqlalchemy import JSON, Column, DateTime
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Index, Integer, String
 from sqlalchemy.sql import func
 
 from src.domain.entities.llm_model import ModelStatus, ModelType

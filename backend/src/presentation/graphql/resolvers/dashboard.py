@@ -1,12 +1,11 @@
 """
 GraphQL Dashboard Resolvers
 """
-from typing import AsyncIterator, List, Optional
+from typing import AsyncIterator
 
 import strawberry
 from strawberry.types import Info
 
-from src.domain.entities.analysis import AnalysisStatus
 from src.domain.entities.schedule import ScheduleStatus
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.recommendation_repository import (
@@ -25,7 +24,6 @@ from src.presentation.graphql.types.analysis import (
 from src.presentation.graphql.types.dashboard import DashboardSummaryType
 from src.presentation.graphql.types.recommendation import RecommendationType
 from src.presentation.graphql.types.stock import StockType
-from src.presentation.graphql.types.widget import WidgetType, WidgetTypeEnum
 
 
 @strawberry.type

@@ -1,7 +1,7 @@
 """Widget database model"""
 from sqlalchemy import JSON, Column, DateTime
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import ForeignKey, Index, Integer, String
+from sqlalchemy import ForeignKey, Index, Integer
 from sqlalchemy.sql import func
 
 from src.domain.entities.widget import WidgetType

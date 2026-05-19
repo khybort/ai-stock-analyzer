@@ -4,7 +4,7 @@ Multiple data providers for comprehensive portfolio information
 """
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import aiohttp

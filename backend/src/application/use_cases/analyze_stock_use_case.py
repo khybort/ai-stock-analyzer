@@ -1,6 +1,5 @@
 """Analyze stock use case"""
 import logging
-from decimal import Decimal
 from typing import Any, Dict, Optional
 
 from src.application.use_cases.get_financials_use_case import GetFinancialsUseCase
@@ -219,7 +218,7 @@ class AnalyzeStockUseCase:
             # For now, just complete the analysis
 
             return completed_analysis
-        except Exception as e:
+        except Exception:
             # Mark as failed
             await self.fail_analysis(analysis.id)
             raise

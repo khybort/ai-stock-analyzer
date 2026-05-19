@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from src.domain.entities.analysis import Analysis
-from src.domain.entities.recommendation import Recommendation, RecommendationType
+from src.domain.entities.recommendation import RecommendationType
 
 
 class RecommendationService:

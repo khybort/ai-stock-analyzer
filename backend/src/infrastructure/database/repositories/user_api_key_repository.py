@@ -4,7 +4,7 @@ import os
 from typing import List, Optional
 
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities.user_api_key import LLMProvider, UserAPIKey

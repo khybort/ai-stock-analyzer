@@ -15,8 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
-from src.domain.entities.user import User, UserRole
-from src.domain.value_objects.email import Email
+from src.domain.entities.user import UserRole
 from src.domain.value_objects.password import Password
 from src.infrastructure.database.models.user import UserModel
 

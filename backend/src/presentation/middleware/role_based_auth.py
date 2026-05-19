@@ -1,6 +1,6 @@
 """Role-based authorization middleware and dependencies"""
 import logging
-from typing import List, Optional
+from typing import List
 
 from fastapi import Depends, HTTPException, status
 

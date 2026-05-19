@@ -5,7 +5,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.dtos.analysis import AnalysisResponse
@@ -19,7 +19,7 @@ from src.infrastructure.database.models.wallet import TransactionModel, WalletMo
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.user_repository import UserRepository
 from src.infrastructure.services.llm_rate_limiter import LLMRateLimiter
-from src.presentation.middleware.role_based_auth import require_admin, require_premium
+from src.presentation.middleware.role_based_auth import require_admin
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -227,7 +227,7 @@ async def list_users_detailed(
 ):
     """List all users with wallet and activity details (admin only)"""
     user_repo = UserRepository(db)
-    analysis_repo = AnalysisRepository(db)
+    AnalysisRepository(db)
     users = await user_repo.get_all(limit=limit, offset=offset)
 
     # Optimize: Batch fetch all related data to avoid N+1 queries

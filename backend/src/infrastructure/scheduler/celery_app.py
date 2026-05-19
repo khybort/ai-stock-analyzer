@@ -1,6 +1,5 @@
 """Celery application setup with built-in market scanners"""
 import os
-import shutil
 
 from celery import Celery
 from celery.schedules import crontab

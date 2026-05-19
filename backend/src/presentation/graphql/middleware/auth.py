@@ -1,7 +1,7 @@
 """
 GraphQL Authentication Middleware
 """
-from typing import Any, Callable, Optional
+from typing import Optional
 
 from jose import JWTError, jwt
 from strawberry.types import Info

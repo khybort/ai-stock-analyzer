@@ -1,11 +1,11 @@
 """Real-time stock data service"""
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Dict, List, Set
 
 from src.infrastructure.cache.redis_cache import cache
-from src.infrastructure.database.base import AsyncSessionLocal, get_db
+from src.infrastructure.database.base import AsyncSessionLocal
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.infrastructure.messaging.kafka_producer import kafka_producer

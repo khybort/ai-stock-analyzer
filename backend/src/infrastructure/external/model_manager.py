@@ -1,8 +1,5 @@
 """Model management service for our own LLM models"""
 import logging
-import os
-import subprocess
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from src.domain.entities.llm_model import LLMModel, ModelStatus, ModelType

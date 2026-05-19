@@ -3,7 +3,6 @@ Dynamic Portfolios & Trading Signals API
 ALL DATA IS REAL-TIME - No hardcoded or mock data
 """
 from datetime import datetime
-from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -384,7 +383,7 @@ async def get_trading_signals(
     )
 
     # Get real recommendations from database
-    recommendation_repo = RecommendationRepository(db)
+    RecommendationRepository(db)
     analysis_repo = AnalysisRepository(db)
 
     # Get recent recommendations for all stocks
@@ -429,7 +428,7 @@ async def get_trading_signals(
             try:
                 technical_summary = TechnicalAnalysisService.get_technical_summary(historical_data)
                 technical_signals = technical_summary.get("signals", [])
-            except Exception as e:
+            except Exception:
                 # Continue without technical analysis if it fails
                 pass
 

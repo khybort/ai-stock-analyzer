@@ -12,7 +12,6 @@ from src.config import settings
 from src.domain.entities.user import User, UserRole
 from src.domain.value_objects.email import Email
 from src.domain.value_objects.password import Password
-from src.infrastructure.database.base import get_db
 from src.infrastructure.database.repositories.user_repository import UserRepository
 from src.presentation.graphql.inputs.auth import LoginInput, RefreshTokenInput, RegisterInput
 from src.presentation.graphql.types.auth import TokenResponse

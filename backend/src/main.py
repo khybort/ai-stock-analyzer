@@ -114,11 +114,8 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # Add security headers via custom middleware
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
 
 # Security headers middleware
-from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.responses import Response
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):

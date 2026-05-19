@@ -370,7 +370,7 @@ Respond in JSON format with keys: risk_score, risk_category, recommendation, por
             api_key=api_key,
             prompt=prompt,
         )
-    except Exception as e:
+    except Exception:
         # Fallback to rule-based analysis
         ai_result = None
 

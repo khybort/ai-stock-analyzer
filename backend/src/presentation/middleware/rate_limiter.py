@@ -1,6 +1,5 @@
 """Rate limiting middleware"""
-from datetime import datetime, timedelta
-from typing import Dict
+from datetime import datetime
 
 from fastapi import HTTPException, Request, status
 from starlette.middleware.base import BaseHTTPMiddleware

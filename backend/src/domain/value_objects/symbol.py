@@ -1,6 +1,5 @@
 """Stock symbol value object"""
 import re
-from typing import Optional
 
 
 class Symbol:

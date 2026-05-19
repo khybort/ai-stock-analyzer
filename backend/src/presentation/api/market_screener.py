@@ -3,9 +3,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.infrastructure.database.base import get_db
 from src.infrastructure.external.market_screener import market_screener
 from src.presentation.api.auth import get_current_user
 

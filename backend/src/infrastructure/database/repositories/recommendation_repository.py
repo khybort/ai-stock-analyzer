@@ -2,7 +2,7 @@
 from decimal import Decimal
 from typing import List, Optional
 
-from sqlalchemy import and_, desc, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities.recommendation import Recommendation, RecommendationType

@@ -3,8 +3,6 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from src.domain.entities.user_api_key import LLMProvider
-
 
 class CreateAPIKeyRequest(BaseModel):
     """Create API key request"""

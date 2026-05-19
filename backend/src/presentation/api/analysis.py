@@ -5,16 +5,10 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.application.dtos.analysis import (
-    AnalysisListResponse,
-    AnalysisResponse,
-    CreateAnalysisRequest,
-)
+from src.application.dtos.analysis import AnalysisListResponse, AnalysisResponse
 from src.application.dtos.llm import CreateAnalysisWithProviderRequest
 from src.application.use_cases.analyze_stock_use_case import AnalyzeStockUseCase
 from src.domain.entities.user_api_key import LLMProvider
-from src.domain.repositories.analysis_repository import IAnalysisRepository
-from src.domain.repositories.stock_repository import IStockRepository
 from src.domain.services.stock_analysis_service import StockAnalysisService
 from src.infrastructure.database.base import get_db
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository

@@ -4,7 +4,7 @@ import logging
 from datetime import datetime, timedelta
 
 from src.domain.entities.analysis import AnalysisType
-from src.domain.entities.schedule import ScheduleFrequency, ScheduleStatus
+from src.domain.entities.schedule import ScheduleFrequency
 from src.domain.entities.user_api_key import LLMProvider
 from src.infrastructure.database.base import AsyncSessionLocal
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
@@ -14,7 +14,6 @@ from src.infrastructure.database.repositories.recommendation_repository import (
 from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.database.repositories.user_api_key_repository import UserAPIKeyRepository
-from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.infrastructure.messaging.kafka_producer import kafka_producer
 from src.infrastructure.scheduler.celery_app import celery_app
 
@@ -317,12 +316,14 @@ def process_analysis_with_provider(
                 # Analyze with specified provider
                 provider_enum = LLMProvider(provider)
 
-                # Get model_name from API key if not provided
-                if not model_name and provider == "gemini":
+                # Resolve the final model name; using a separate local avoids
+                # shadowing the enclosing function argument (F823).
+                resolved_model = model_name
+                if not resolved_model and provider == "gemini":
                     api_key_repo = UserAPIKeyRepository(session)
                     key = await api_key_repo.get_by_user_and_provider(user_id, LLMProvider.GEMINI)
                     if key and key.model_name:
-                        model_name = key.model_name
+                        resolved_model = key.model_name
 
                 # Get historical data for better analysis (extended to 6 months for better context)
                 historical = await yahoo_client.get_historical_data(stock.symbol, "6mo", "1d")
@@ -364,7 +365,7 @@ def process_analysis_with_provider(
                     stock_data=stock_data,
                     analysis_type=analysis_type,
                     api_key=api_key,
-                    model_name=model_name,
+                    model_name=resolved_model,
                     prompt=prompt or analysis.prompt,
                 )
 
@@ -422,23 +423,25 @@ def process_analysis_with_provider(
     try:
         return run_async(_process())
     except Exception as e:
-        logger.error(f"Error processing analysis {analysis_id} with {provider}: {e}")
+        err_msg = str(e)
+        logger.error(f"Error processing analysis {analysis_id} with {provider}: {err_msg}")
 
-        # Mark analysis as failed
+        # Capture the message so the nested coroutine doesn't depend on the
+        # except-block binding (which Python deletes once we exit the block).
         async def _mark_failed():
             async with AsyncSessionLocal() as session:
                 analysis_repo = AnalysisRepository(session)
                 analysis = await analysis_repo.get_by_id(analysis_id)
                 if analysis:
-                    analysis.fail(str(e))
+                    analysis.fail(err_msg)
                     await analysis_repo.update(analysis)
 
         try:
             run_async(_mark_failed())
-        except:
+        except Exception:
             pass
 
-        return {"status": "error", "error": str(e), "provider": provider}
+        return {"status": "error", "error": err_msg, "provider": provider}
 
 
 # ============================================================================
@@ -1179,7 +1182,7 @@ def analyze_trending_stocks():
             from src.domain.value_objects.symbol import Symbol
 
             stock_repo = StockRepository(session)
-            api_key_repo = UserAPIKeyRepository(session)
+            UserAPIKeyRepository(session)
 
             analyzed = []
 
@@ -1350,7 +1353,7 @@ def generate_weekly_report():
     async def _generate():
         from sqlalchemy import select
 
-        from src.infrastructure.database.models.wallet import PositionModel, WalletModel
+        from src.infrastructure.database.models.wallet import WalletModel
 
         async with AsyncSessionLocal() as session:
             # Get all wallets with positions

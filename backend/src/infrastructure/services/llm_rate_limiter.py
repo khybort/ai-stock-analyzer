@@ -5,7 +5,6 @@ from typing import Optional
 
 from fastapi import HTTPException, status
 
-from src.config import settings
 from src.domain.entities.user_api_key import LLMProvider
 from src.infrastructure.cache.redis_cache import cache
 

@@ -1,6 +1,5 @@
 """Email value object"""
 import re
-from typing import Optional
 
 
 class Email:

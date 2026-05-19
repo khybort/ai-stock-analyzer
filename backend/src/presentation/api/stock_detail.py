@@ -2,7 +2,6 @@
 import asyncio
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from jose import JWTError, jwt
@@ -11,11 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.application.dtos.analysis import AnalysisResponse
 from src.application.dtos.recommendation import RecommendationResponse
 from src.application.dtos.stock import StockPriceResponse, StockResponse
-from src.application.dtos.stock_detail import (
-    AutomationStatus,
-    StockDetailResponse,
-    StockSearchDetailRequest,
-)
+from src.application.dtos.stock_detail import AutomationStatus, StockDetailResponse
 from src.config import settings
 from src.infrastructure.cache.redis_cache import cache
 from src.infrastructure.database.base import AsyncSessionLocal, get_db
@@ -118,7 +113,7 @@ async def get_stock_detail(
     latest_analysis = None
     all_analyses = []
     if include_analysis:
-        from src.domain.entities.analysis import AnalysisType
+        pass
 
         # Get user's analyses for this stock
         user_analyses = await analysis_repo.get_by_user_id(user_id, limit=100, offset=0)

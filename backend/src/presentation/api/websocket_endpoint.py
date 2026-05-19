@@ -1,9 +1,8 @@
 """WebSocket endpoint"""
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from jose import JWTError, jwt
 
 from src.config import settings
-from src.presentation.middleware.auth import get_current_user
 from src.presentation.websocket.manager import manager
 
 router = APIRouter()

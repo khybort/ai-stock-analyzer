@@ -4,7 +4,7 @@ GraphQL Analysis Types
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Any, Optional
+from typing import Optional
 
 import strawberry
 from strawberry.scalars import JSON
