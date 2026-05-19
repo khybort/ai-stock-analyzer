@@ -19,6 +19,7 @@ setup walkthrough.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import List, Optional, Tuple
@@ -87,6 +88,27 @@ def _parse_samples(text: str, ts_ms: int) -> List[Sample]:
     return samples
 
 
+def _samples_to_metric_items(samples: List[Sample]):
+    """Convert (name, labels, value, ts_ms) tuples to MetricItem dicts.
+
+    The MetricItem schema is:
+        {"metric": {"__name__": name, **labels},
+         "values": [value],
+         "timestamps": [ts_ms]}
+    Grafana Cloud rejects empty label values; skip those.
+    """
+    from prometheus_remote_writer import MetricItem
+
+    items = []
+    for name, labels, value, ts_ms in samples:
+        metric: dict = {"__name__": name}
+        for k, v in labels.items():
+            if v:
+                metric[k] = v
+        items.append(MetricItem(metric=metric, values=[value], timestamps=[ts_ms]))
+    return items
+
+
 async def push_to_grafana_cloud() -> None:
     """Push current backend + worker metrics to Grafana Cloud.
 
@@ -101,13 +123,13 @@ async def push_to_grafana_cloud() -> None:
         return
 
     try:
-        # prometheus-remote-write is an optional dep; only required when the
-        # user has signed up and turned the feature on.
-        from prometheus_remote_write import RemoteWriter  # type: ignore
+        # prometheus-remote-writer is an optional dep; required only when the
+        # GRAFANA_CLOUD_* settings are set. Snappy + protobuf via python-snappy.
+        from prometheus_remote_writer import RemoteWriter
     except ImportError:
         logger.warning(
-            "Grafana Cloud remote_write is configured but the optional "
-            "`prometheus-remote-write` package isn't installed. "
+            "Grafana Cloud remote_write configured but the optional "
+            "`prometheus-remote-writer` package is not installed. "
             "Add it to requirements.txt to enable the push."
         )
         return
@@ -128,12 +150,25 @@ async def push_to_grafana_cloud() -> None:
 
     writer = RemoteWriter(
         url=settings.GRAFANA_CLOUD_REMOTE_WRITE_URL,
-        username=settings.GRAFANA_CLOUD_USERNAME,
-        password=settings.GRAFANA_CLOUD_API_KEY,
+        auth={
+            "username": settings.GRAFANA_CLOUD_USERNAME,
+            "password": settings.GRAFANA_CLOUD_API_KEY,
+        },
+        # Default timeout/retry behavior is fine. The auto_convert flag is
+        # OFF because we already emit timestamps in milliseconds.
+        auto_convert_seconds_to_ms=False,
     )
     try:
-        # RemoteWriter expects [(metric_name, labels_dict, value, ts_ms), ...]
-        writer.send(samples)
-        logger.info("Grafana Cloud push: sent %d series", len(samples))
+        result = await asyncio.to_thread(writer.send, _samples_to_metric_items(samples))
+        logger.info(
+            "Grafana Cloud push: sent %d series (failures=%s)",
+            len(samples),
+            getattr(result, "failures", "?"),
+        )
     except Exception as e:
         logger.warning("Grafana Cloud push failed: %s", e)
+    finally:
+        try:
+            writer.close()
+        except Exception:
+            pass

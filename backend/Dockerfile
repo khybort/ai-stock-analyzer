@@ -16,7 +16,7 @@ FROM python:3.11.11-slim AS builder
 WORKDIR /app
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends gcc g++ && \
+    apt-get install -y --no-install-recommends gcc g++ libsnappy-dev && \
     rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt .
@@ -31,7 +31,7 @@ FROM python:3.11.11-slim AS runtime
 WORKDIR /app
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends postgresql-client curl && \
+    apt-get install -y --no-install-recommends postgresql-client curl libsnappy1v5 && \
     rm -rf /var/lib/apt/lists/*
 
 # Python packages from builder
