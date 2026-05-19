@@ -59,9 +59,7 @@ async def _consume_kafka_loop(consumer):
                         else:
                             handler(msg.value)
                     except Exception as e:
-                        logger.warning(
-                            f"consumer handler error on {msg.topic}: {e}"
-                        )
+                        logger.warning(f"consumer handler error on {msg.topic}: {e}")
     except asyncio.CancelledError:
         logger.info("Kafka consumer loop cancelled — shutting down")
         raise

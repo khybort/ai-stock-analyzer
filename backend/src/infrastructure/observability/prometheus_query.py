@@ -101,11 +101,22 @@ async def get_llm_usage_summary(window: str = "24h") -> Dict[str, Any]:
         metric = entry.get("metric", {})
         k = _key(metric)
         slot = by_key.setdefault(
-            k, {"provider": k[0], "model": k[1], "operation": k[2], "tokens": {}, "cost_usd": 0.0, "calls": 0, "errors": 0}
+            k,
+            {
+                "provider": k[0],
+                "model": k[1],
+                "operation": k[2],
+                "tokens": {},
+                "cost_usd": 0.0,
+                "calls": 0,
+                "errors": 0,
+            },
         )
         token_type = metric.get("token_type", "unknown")
         try:
-            slot["tokens"][token_type] = slot["tokens"].get(token_type, 0) + float(entry["value"][1])
+            slot["tokens"][token_type] = slot["tokens"].get(token_type, 0) + float(
+                entry["value"][1]
+            )
         except (KeyError, IndexError, ValueError, TypeError):
             continue
 
@@ -113,7 +124,16 @@ async def get_llm_usage_summary(window: str = "24h") -> Dict[str, Any]:
         metric = entry.get("metric", {})
         k = _key(metric)
         slot = by_key.setdefault(
-            k, {"provider": k[0], "model": k[1], "operation": k[2], "tokens": {}, "cost_usd": 0.0, "calls": 0, "errors": 0}
+            k,
+            {
+                "provider": k[0],
+                "model": k[1],
+                "operation": k[2],
+                "tokens": {},
+                "cost_usd": 0.0,
+                "calls": 0,
+                "errors": 0,
+            },
         )
         try:
             slot["cost_usd"] += float(entry["value"][1])
@@ -124,7 +144,16 @@ async def get_llm_usage_summary(window: str = "24h") -> Dict[str, Any]:
         metric = entry.get("metric", {})
         k = _key(metric)
         slot = by_key.setdefault(
-            k, {"provider": k[0], "model": k[1], "operation": k[2], "tokens": {}, "cost_usd": 0.0, "calls": 0, "errors": 0}
+            k,
+            {
+                "provider": k[0],
+                "model": k[1],
+                "operation": k[2],
+                "tokens": {},
+                "cost_usd": 0.0,
+                "calls": 0,
+                "errors": 0,
+            },
         )
         try:
             count = float(entry["value"][1])

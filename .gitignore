@@ -194,3 +194,6 @@ celerybeat-schedule.db
 # FastAPI
 .pytest_cache/
 .worktrees/
+
+# Superpowers local plans
+docs/superpowers/

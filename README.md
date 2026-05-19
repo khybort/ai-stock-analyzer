@@ -125,11 +125,12 @@ docker exec -it stock-analyzer-api alembic upgrade head
 
 ## 📚 Documentation
 
-- [IMPLEMENTATION_GUIDE.md](./IMPLEMENTATION_GUIDE.md) - Complete implementation guide
-- [GRAPHQL_GUIDE.md](./GRAPHQL_GUIDE.md) - GraphQL API usage guide
-- [MONITORING_GUIDE.md](./MONITORING_GUIDE.md) - Loki and monitoring dashboard guide
-- [PROJECT_PLAN.md](./PROJECT_PLAN.md) - Project planning and requirements
-- [TODO.md](./TODO.md) - Current TODO list
+Full documentation lives under [`docs/`](./docs/README.md):
+
+- **Architecture**: [Frontend](./docs/architecture/frontend.md) · [Stock Detail Page](./docs/architecture/stock-detail-page.md)
+- **Deployment**: [Deployment Guide](./docs/deployment/deployment.md) · [CI/CD](./docs/deployment/ci-cd.md)
+- **Features**: [LLM Setup](./docs/features/llm-setup.md) · [Real-time](./docs/features/realtime.md) · [Rate Limiting & RBAC](./docs/features/rate-limiting-rbac.md) · [Monitoring](./docs/features/monitoring.md)
+- **API**: [GraphQL Guide](./docs/api/graphql.md)
 
 ## 🔐 Authentication
 
@@ -171,7 +172,7 @@ All REST endpoints are also available via GraphQL at `/graphql`:
 - **Mutations**: `register`, `login`, `createAnalysis`, `createSchedule`, `createWidget`, `createApiKey`, etc.
 - **Subscriptions**: `stockPriceUpdates`, `analysisUpdates`, `dashboardUpdates`
 
-See [GRAPHQL_GUIDE.md](./GRAPHQL_GUIDE.md) for detailed examples.
+See [docs/api/graphql.md](./docs/api/graphql.md) for detailed examples.
 
 ## 🧪 Testing
 
@@ -205,15 +206,6 @@ cd frontend
 npm install
 npm run dev
 ```
-
-## 📊 Project Status
-
-- **Backend**: ~99% Complete ✅
-- **Frontend**: ~85% Complete ✅
-- **GraphQL API**: ~80% Complete ✅ (Backend complete, Frontend integration pending)
-- **Overall**: ~93% Complete ✅
-
-See [IMPLEMENTATION_GUIDE.md](./IMPLEMENTATION_GUIDE.md) for detailed status.
 
 ## 🤝 Contributing
 

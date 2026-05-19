@@ -143,8 +143,9 @@ export default function StockDetailPage() {
   const placeOrder = useMutation({
     mutationFn: async () => {
       const endpoint = side === 'buy' ? '/wallet/buy' : '/wallet/sell';
+      // Backend's TradeRequest expects `stock_symbol`, not `symbol`.
       const response = await apiClient.instance.post(endpoint, {
-        symbol: sym,
+        stock_symbol: sym,
         shares,
       });
       return response.data;
