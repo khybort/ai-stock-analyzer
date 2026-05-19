@@ -847,12 +847,28 @@ class DynamicPortfolioService:
             {"cik": "0001423053", "name": "Citadel Advisors", "manager": "Ken Griffin"},
             {"cik": "0001035674", "name": "Paulson & Co.", "manager": "John Paulson"},
             {"cik": "0001037389", "name": "Renaissance Technologies", "manager": "Jim Simons"},
-            {"cik": "0000807985", "name": "Southeastern Asset Mgmt (Longleaf)", "manager": "Mason Hawkins"},
+            {
+                "cik": "0000807985",
+                "name": "Southeastern Asset Mgmt (Longleaf)",
+                "manager": "Mason Hawkins",
+            },
             {"cik": "0001173334", "name": "Pabrai Investment Funds", "manager": "Mohnish Pabrai"},
             {"cik": "0001709323", "name": "Himalaya Capital", "manager": "Li Lu"},
-            {"cik": "0001536411", "name": "Duquesne Family Office", "manager": "Stanley Druckenmiller"},
-            {"cik": "0001179392", "name": "Two Sigma Investments", "manager": "John Overdeck & David Siegel"},
-            {"cik": "0001056831", "name": "Fairholme Capital Management", "manager": "Bruce Berkowitz"},
+            {
+                "cik": "0001536411",
+                "name": "Duquesne Family Office",
+                "manager": "Stanley Druckenmiller",
+            },
+            {
+                "cik": "0001179392",
+                "name": "Two Sigma Investments",
+                "manager": "John Overdeck & David Siegel",
+            },
+            {
+                "cik": "0001056831",
+                "name": "Fairholme Capital Management",
+                "manager": "Bruce Berkowitz",
+            },
             {"cik": "0001106500", "name": "Joho Capital", "manager": "Robert Karr"},
             {"cik": "0001553733", "name": "Brave Warrior Advisors", "manager": "Glenn Greenberg"},
         ]
@@ -947,7 +963,9 @@ class DynamicPortfolioService:
             if c and c not in seen:
                 seen.add(c)
                 ordered.append(c)
-        result: Dict[str, str] = {c: self._cusip_cache[c] for c in ordered if c in self._cusip_cache}
+        result: Dict[str, str] = {
+            c: self._cusip_cache[c] for c in ordered if c in self._cusip_cache
+        }
         to_lookup = [c for c in ordered if c not in result]
         if not to_lookup:
             return result
