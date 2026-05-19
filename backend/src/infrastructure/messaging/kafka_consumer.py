@@ -30,7 +30,10 @@ class KafkaConsumerService:
                 group_id=self.group_id,
                 value_deserializer=lambda m: json.loads(m.decode("utf-8")),
                 key_deserializer=lambda k: k.decode("utf-8") if k else None,
-                auto_offset_reset="earliest",
+                # Dashboards care about live events, not historical backlogs.
+                # New consumer groups start at HEAD so a backend restart does
+                # not flood Redis/WS with hours of old market events.
+                auto_offset_reset="latest",
                 enable_auto_commit=True,
             )
 

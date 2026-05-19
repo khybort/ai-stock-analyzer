@@ -23,16 +23,46 @@ from src.presentation.middleware.error_handler import (
 logger = setup_logging()
 
 
-def _run_consumer_sync(consumer):
-    """Run the (synchronous) Kafka consumer loop inside its own event loop."""
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
+def _run_consumer_sync(consumer, main_loop):
+    """Pull messages off Kafka in a thread; dispatch each handler back to the
+    FastAPI event loop via run_coroutine_threadsafe.
+
+    Why bridge: handlers touch state owned by the main loop (the Redis async
+    client, the WebSocket ConnectionManager). Running them on a separate
+    event loop in this thread caused HTTP requests to hang because the
+    handlers awaited futures bound to a different loop and never resolved.
+    """
     try:
-        loop.run_until_complete(consumer.start_consuming())
+        consumer.connect()
+    except Exception as e:
+        logger.error(f"Kafka consumer connect failed: {e}", exc_info=True)
+        return
+
+    try:
+        for message in consumer._consumer:
+            topic = message.topic
+            value = message.value
+            handler = consumer._handlers.get(topic)
+            if not handler:
+                continue
+            try:
+                if asyncio.iscoroutinefunction(handler):
+                    fut = asyncio.run_coroutine_threadsafe(handler(value), main_loop)
+
+                    def _log_err(f):
+                        exc = f.exception()
+                        if exc is not None:
+                            logger.warning(f"consumer handler error on {topic}: {exc}")
+
+                    fut.add_done_callback(_log_err)
+                else:
+                    handler(value)
+            except Exception as e:  # pragma: no cover
+                logger.error(f"kafka consumer dispatch failed for {topic}: {e}")
     except Exception as e:
         logger.error(f"Kafka consumer thread crashed: {e}", exc_info=True)
     finally:
-        loop.close()
+        consumer.disconnect()
 
 
 @asynccontextmanager
@@ -74,8 +104,11 @@ async def lifespan(app: FastAPI):
             consumer.register_handler("stock-updates", EventHandlers.handle_stock_update)
             consumer.register_handler("analysis-completed", EventHandlers.handle_analysis_completed)
             consumer.register_handler("notifications", EventHandlers.handle_notification)
-            # start_consuming is a synchronous blocking loop — run in a thread
-            asyncio.create_task(asyncio.to_thread(_run_consumer_sync, consumer))
+            # start_consuming is a synchronous blocking loop — run in a thread.
+            # Hand it the running FastAPI loop so handlers re-enter on the
+            # same loop that owns Redis/WebSocket state.
+            main_loop = asyncio.get_running_loop()
+            asyncio.create_task(asyncio.to_thread(_run_consumer_sync, consumer, main_loop))
             logger.info(
                 "Kafka consumer started for market-updates + stock-updates + analysis-completed + notifications"
             )
