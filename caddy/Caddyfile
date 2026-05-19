@@ -37,11 +37,14 @@
 		reverse_proxy backend:8000
 	}
 
-	# Grafana — token observability dashboards
-	handle_path /grafana/* {
+	# Grafana — token observability dashboards. Use `handle` (not handle_path)
+	# so the /grafana prefix is forwarded to Grafana, which is configured with
+	# serve_from_sub_path=true and root_url=…/grafana/.
+	handle /grafana/* {
 		reverse_proxy grafana:3000
 	}
-	# Prometheus UI (debugging)
+	# Prometheus UI (debugging) — Prometheus doesn't have a sub-path option,
+	# so we strip the prefix and forward to the root.
 	handle_path /prometheus/* {
 		reverse_proxy prometheus:9090
 	}
