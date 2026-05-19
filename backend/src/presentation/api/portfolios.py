@@ -631,10 +631,28 @@ async def get_urgent_signals(
     current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     """
-    Get only high-confidence strong buy/sell signals
-    These are signals that need immediate attention
+    Get only high-confidence strong buy/sell signals.
+
+    Calls get_trading_signals as a plain Python function — every Query-bound
+    parameter on the underlying handler must be passed explicitly here,
+    otherwise Python falls back to the FastAPI ``Query(...)`` sentinel
+    object as the default, which asyncpg cannot bind (DataError → 503).
     """
-    result = await get_trading_signals(limit=50, current_user=current_user, db=db)
+    result = await get_trading_signals(
+        limit=50,
+        signal_type=None,
+        sector=None,
+        risk_level=None,
+        min_price=None,
+        max_price=None,
+        date_from=None,
+        date_to=None,
+        sort_by="strength-desc",
+        search=None,
+        min_confidence=None,
+        current_user=current_user,
+        db=db,
+    )
 
     urgent = [
         s

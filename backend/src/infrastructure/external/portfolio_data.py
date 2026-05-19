@@ -905,49 +905,88 @@ class DynamicPortfolioService:
 
         return portfolios
 
+    # OpenFIGI rate-limits unauthenticated traffic to 25 req/min and 100
+    # mappings per POST. Serialize across all concurrent investor fetches
+    # so the famous-portfolios endpoint doesn't burst-trigger 429s.
+    _openfigi_lock: asyncio.Lock = asyncio.Lock()
+    _cusip_cache: Dict[str, str] = {}
+
     async def _cusip_to_symbols(self, cusips: List[str]) -> Dict[str, str]:
-        """
-        Convert CUSIP codes to stock symbols using SEC mapping
-        Dynamic lookup - no hardcoded mappings
-        """
-        # SEC provides a CUSIP to ticker mapping
-        # For simplicity, we'll try to look up each CUSIP
-        # In production, you'd use a proper CUSIP database
+        """Map CUSIPs to ticker symbols via OpenFIGI (cached + rate-limited).
 
-        symbols = {}
+        Returns {cusip: ticker} only for CUSIPs we successfully resolved;
+        misses stay out of the dict (callers fall back to issuer name).
+        """
+        # 1. Filter out blanks/dupes and check the cross-request cache first.
+        seen: set[str] = set()
+        ordered: List[str] = []
+        for c in cusips:
+            if c and c not in seen:
+                seen.add(c)
+                ordered.append(c)
+        result: Dict[str, str] = {c: self._cusip_cache[c] for c in ordered if c in self._cusip_cache}
+        to_lookup = [c for c in ordered if c not in result]
+        if not to_lookup:
+            return result
 
-        # Use OpenFIGI API for CUSIP to symbol lookup
-        try:
+        # 2. Serialize the actual HTTP call to OpenFIGI so concurrent
+        # 13F fetches don't burst the 25 req/min unauthenticated limit.
+        async with self._openfigi_lock:
+            # Re-check after acquiring the lock — another caller may have
+            # filled the cache for the same CUSIPs while we waited.
+            to_lookup = [c for c in to_lookup if c not in self._cusip_cache]
+            if not to_lookup:
+                result.update({c: self._cusip_cache[c] for c in ordered if c in self._cusip_cache})
+                return result
+
             figi_url = "https://api.openfigi.com/v3/mapping"
+            # OpenFIGI unauthenticated tier: 10 jobs per POST, 25 req/min.
+            # (100 jobs / 250 req/min only available with an API key.)
+            CHUNK = 10
+            for chunk_start in range(0, len(to_lookup), CHUNK):
+                chunk = to_lookup[chunk_start : chunk_start + CHUNK]
+                jobs = [{"idType": "ID_CUSIP", "idValue": c} for c in chunk]
+                attempts = 0
+                while attempts < 3:
+                    attempts += 1
+                    try:
+                        async with aiohttp.ClientSession() as session:
+                            async with session.post(
+                                figi_url,
+                                json=jobs,
+                                headers={"Content-Type": "application/json"},
+                                timeout=aiohttp.ClientTimeout(total=30),
+                            ) as response:
+                                if response.status == 429:
+                                    # Rate limited — back off and retry.
+                                    await asyncio.sleep(2.5 * attempts)
+                                    continue
+                                if response.status != 200:
+                                    logger.warning(
+                                        f"OpenFIGI returned {response.status} for "
+                                        f"{len(chunk)} CUSIPs"
+                                    )
+                                    break
+                                data = await response.json()
+                                for cusip, entry in zip(chunk, data):
+                                    if not isinstance(entry, dict):
+                                        continue
+                                    for item in entry.get("data", []) or []:
+                                        ticker = item.get("ticker")
+                                        if ticker:
+                                            result[cusip] = ticker
+                                            self._cusip_cache[cusip] = ticker
+                                            break
+                                break
+                    except Exception as e:
+                        logger.warning(f"OpenFIGI batch failed (attempt {attempts}): {e}")
+                        await asyncio.sleep(1)
 
-            jobs = [{"idType": "ID_CUSIP", "idValue": cusip} for cusip in cusips if cusip]
+                # 25 req/min → 2.4s between chunks to stay just under.
+                if chunk_start + CHUNK < len(to_lookup):
+                    await asyncio.sleep(2.5)
 
-            if not jobs:
-                return {}
-
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    figi_url,
-                    json=jobs,
-                    headers={"Content-Type": "application/json"},
-                    timeout=aiohttp.ClientTimeout(total=30),
-                ) as response:
-                    if response.status == 200:
-                        data = await response.json()
-
-                        for i, result in enumerate(data):
-                            if isinstance(result, dict) and "data" in result:
-                                for item in result["data"]:
-                                    ticker = item.get("ticker")
-                                    if ticker:
-                                        symbols[cusips[i]] = ticker
-                                        break
-
-                        return symbols
-        except Exception as e:
-            logger.error(f"CUSIP lookup error: {e}")
-
-        return symbols
+        return result
 
 
 # Singleton instance
