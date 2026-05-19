@@ -39,11 +39,14 @@ class HoldingResponse(BaseModel):
 class PortfolioResponse(BaseModel):
     id: int
     name: str
-    manager: str
-    description: str
-    strategy: str
-    holdings_count: int
-    holdings: List[HoldingResponse]
+    manager: Optional[str] = None
+    description: Optional[str] = ""
+    strategy: Optional[str] = ""
+    type: Optional[str] = None  # "13f" or "etf"
+    status: Optional[str] = "available"  # "available" | "unavailable"
+    error: Optional[str] = None
+    holdings_count: int = 0
+    holdings: List[HoldingResponse] = []
     daily_return_percent: Optional[float] = None
     weekly_return_percent: Optional[float] = None
     monthly_return_percent: Optional[float] = None
@@ -56,8 +59,8 @@ class PortfolioResponse(BaseModel):
     filing_date: Optional[str] = None
     filing_history: Optional[List[Dict[str, Any]]] = None
     company_info: Optional[Dict[str, Any]] = None
-    data_source: str
-    last_updated: str
+    data_source: Optional[str] = None
+    last_updated: Optional[str] = None
 
 
 class InvestorSearchResult(BaseModel):
@@ -122,16 +125,17 @@ async def search_investors(
 @router.get("/famous", response_model=List[PortfolioResponse])
 async def get_famous_portfolios(current_user: dict = Depends(get_current_user)):
     """
-    Get famous investor portfolios with REAL DATA
-    Data is fetched from SEC 13F filings and ETF holdings APIs
+    Get famous investor portfolios with REAL DATA.
+
+    Returns the full curated universe (currently 8 investors + 7 ETFs).
+    Portfolios whose upstream fetch fails are still returned with
+    ``status="unavailable"`` so the UI can render a placeholder and retry,
+    rather than silently shrinking the list.
     """
     portfolios = await portfolio_service.get_famous_portfolios()
 
     responses = []
     for p in portfolios:
-        if "error" in p:
-            continue
-
         holdings = [
             HoldingResponse(
                 symbol=h.get("symbol"),
@@ -151,9 +155,12 @@ async def get_famous_portfolios(current_user: dict = Depends(get_current_user)):
             PortfolioResponse(
                 id=p.get("id", 0),
                 name=p.get("name", "Unknown"),
-                manager=p.get("manager", "Unknown"),
+                manager=p.get("manager"),
                 description=p.get("description", ""),
                 strategy=p.get("strategy", ""),
+                type=p.get("type"),
+                status=p.get("status", "available"),
+                error=p.get("error"),
                 holdings_count=p.get("holdings_count", len(holdings)),
                 holdings=holdings,
                 daily_return_percent=p.get("daily_return_percent"),
@@ -163,7 +170,7 @@ async def get_famous_portfolios(current_user: dict = Depends(get_current_user)):
                 top_sector=p.get("top_sector"),
                 sector_diversification=p.get("sector_diversification"),
                 filing_date=p.get("filing_date"),
-                data_source=p.get("data_source", ""),
+                data_source=p.get("data_source"),
                 last_updated=p.get("last_updated", datetime.utcnow().isoformat()),
             )
         )

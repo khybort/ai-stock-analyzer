@@ -643,41 +643,83 @@ class DynamicPortfolioService:
     async def get_famous_portfolios(self) -> List[Dict[str, Any]]:
         """
         Get famous investor portfolios - ALL DATA IS DYNAMIC
-        Fetches real 13F filings from SEC
+        Fetches real 13F filings from SEC and ETF holdings from Yahoo.
+
+        Returns one entry per (investor + ETF) in the curated universe even
+        when the upstream fetch fails — failed entries carry
+        ``status="unavailable"`` so the UI can render a placeholder with a
+        retry button instead of silently dropping the row.
         """
-        # Famous investor CIKs (these are public SEC identifiers, not hardcoded data)
+        # 8 widely-followed 13F filers (public SEC CIK identifiers).
         famous_investors = [
             {"cik": "0001067983", "name": "Berkshire Hathaway", "manager": "Warren Buffett"},
             {"cik": "0001350694", "name": "Bridgewater Associates", "manager": "Ray Dalio"},
             {"cik": "0001649339", "name": "Scion Asset Management", "manager": "Michael Burry"},
             {"cik": "0001336528", "name": "Pershing Square", "manager": "Bill Ackman"},
+            {"cik": "0001029160", "name": "ARK Investment Management", "manager": "Cathie Wood"},
+            {"cik": "0001603466", "name": "Tiger Global Management", "manager": "Chase Coleman"},
+            {"cik": "0001603835", "name": "Soros Fund Management", "manager": "George Soros"},
+            {"cik": "0001656456", "name": "Appaloosa Management", "manager": "David Tepper"},
         ]
 
-        # Famous ETFs to include
-        famous_etfs = ["ARKK", "SPY", "QQQ"]
+        # Popular broad-market + thematic ETFs.
+        famous_etfs = ["ARKK", "SPY", "QQQ", "VTI", "VOO", "IWM", "DIA"]
 
-        portfolios = []
+        # SEC EDGAR enforces a 10 req/sec cap and is fussy with bursts; cap
+        # in-flight 13F fetches so the universe expansion doesn't trip rate
+        # limits.
+        sec_semaphore = asyncio.Semaphore(4)
 
-        # Fetch 13F portfolios in parallel
-        investor_tasks = [
-            self.get_investor_portfolio(inv["cik"], inv["name"]) for inv in famous_investors
-        ]
+        async def fetch_investor(inv: Dict[str, str]) -> Dict[str, Any]:
+            async with sec_semaphore:
+                return await self.get_investor_portfolio(inv["cik"], inv["name"])
 
+        investor_tasks = [fetch_investor(inv) for inv in famous_investors]
         etf_tasks = [self.get_etf_portfolio(etf) for etf in famous_etfs]
 
         results = await asyncio.gather(*investor_tasks, *etf_tasks, return_exceptions=True)
 
-        portfolio_id = 1
+        portfolios: List[Dict[str, Any]] = []
         for i, result in enumerate(results):
-            if isinstance(result, dict) and "error" not in result:
-                result["id"] = portfolio_id
+            is_investor = i < len(famous_investors)
+            spec_name = famous_investors[i]["name"] if is_investor else famous_etfs[i - len(famous_investors)]
+            spec_manager = famous_investors[i]["manager"] if is_investor else None
+            kind = "13f" if is_investor else "etf"
 
-                # Add manager info for 13F portfolios
-                if i < len(famous_investors):
-                    result["manager"] = famous_investors[i]["manager"]
+            if isinstance(result, Exception):
+                err_message = str(result) or result.__class__.__name__
+                portfolios.append({
+                    "id": len(portfolios) + 1,
+                    "name": spec_name,
+                    "manager": spec_manager,
+                    "type": kind,
+                    "status": "unavailable",
+                    "error": err_message,
+                    "holdings": [],
+                    "total_value": 0,
+                })
+                continue
 
-                portfolios.append(result)
-                portfolio_id += 1
+            if not isinstance(result, dict) or result.get("error"):
+                portfolios.append({
+                    "id": len(portfolios) + 1,
+                    "name": spec_name,
+                    "manager": spec_manager,
+                    "type": kind,
+                    "status": "unavailable",
+                    "error": (result.get("error") if isinstance(result, dict) else "unknown error")
+                    or "Upstream data unavailable",
+                    "holdings": [],
+                    "total_value": 0,
+                })
+                continue
+
+            result["id"] = len(portfolios) + 1
+            result.setdefault("type", kind)
+            result["status"] = "available"
+            if is_investor:
+                result["manager"] = spec_manager
+            portfolios.append(result)
 
         return portfolios
 

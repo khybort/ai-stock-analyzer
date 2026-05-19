@@ -1,11 +1,45 @@
 """Database base configuration"""
 import os
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.pool import NullPool
 
 from src.config import settings
+
+
+def _adapt_url_for_asyncpg(url: str) -> tuple[str, dict]:
+    """Strip libpq-only query params asyncpg can't parse, return clean URL +
+    a connect_args fragment that re-applies them in asyncpg's vocabulary.
+
+    Neon ships pooled URLs with ``?sslmode=require&channel_binding=require``
+    (libpq syntax). asyncpg uses ``ssl=`` (no ``mode``) and ignores
+    ``channel_binding``. Without this rewrite the engine raises
+    ``TypeError: connect() got an unexpected keyword argument 'sslmode'``
+    on first connect.
+    """
+    parts = urlsplit(url)
+    if not parts.query:
+        return url, {}
+
+    kept: list[tuple[str, str]] = []
+    extras: dict = {}
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        lower = key.lower()
+        if lower == "sslmode":
+            extras["ssl"] = value
+        elif lower == "channel_binding":
+            # asyncpg has no equivalent — drop.
+            continue
+        else:
+            kept.append((key, value))
+
+    clean = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment))
+    return clean, extras
+
+
+_db_url, _ssl_args = _adapt_url_for_asyncpg(settings.DATABASE_URL)
 
 # Celery workers create a fresh asyncio loop per task; asyncpg connections
 # bound to a previous loop cannot be reused safely. Using NullPool forces
@@ -28,7 +62,7 @@ _USE_NULLPOOL = os.environ.get("SERVICE_TYPE", "").lower() in {
 _engine_kwargs = dict(
     echo=settings.DATABASE_ECHO,
     future=True,
-    connect_args={"statement_cache_size": 0},
+    connect_args={"statement_cache_size": 0, **_ssl_args},
 )
 if _USE_NULLPOOL:
     _engine_kwargs["poolclass"] = NullPool
@@ -40,7 +74,7 @@ else:
         pool_recycle=300,
     )
 
-engine = create_async_engine(settings.DATABASE_URL, **_engine_kwargs)
+engine = create_async_engine(_db_url, **_engine_kwargs)
 
 # Create session factory
 AsyncSessionLocal = async_sessionmaker(

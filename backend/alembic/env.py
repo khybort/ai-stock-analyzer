@@ -1,15 +1,15 @@
 """Alembic environment configuration"""
-from logging.config import fileConfig
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
-from alembic import context
 import asyncio
-from sqlalchemy.ext.asyncio import AsyncEngine
+from logging.config import fileConfig
+
+from sqlalchemy import pool
+
+from alembic import context
+from src.config import settings
 
 # Import models and base
 from src.infrastructure.database.base import Base
 from src.infrastructure.database.models import *  # noqa
-from src.config import settings
 
 # this is the Alembic Config object
 config = context.config
@@ -49,17 +49,19 @@ def do_run_migrations(connection):
 
 async def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
-    # Create async engine using create_async_engine directly
     from sqlalchemy.ext.asyncio import create_async_engine
-    
-    # Use settings.DATABASE_URL directly (already has +asyncpg)
-    database_url = settings.DATABASE_URL
-    
+
+    # Reuse the same libpq → asyncpg URL rewrite as the app engine so Neon's
+    # ?sslmode=require doesn't blow up alembic.
+    from src.infrastructure.database.base import _adapt_url_for_asyncpg
+
+    database_url, ssl_args = _adapt_url_for_asyncpg(settings.DATABASE_URL)
+
     connectable = create_async_engine(
         database_url,
         poolclass=pool.NullPool,
         future=True,
-        connect_args={"statement_cache_size": 0},  # Neon pooler compatibility
+        connect_args={"statement_cache_size": 0, **ssl_args},  # Neon pooler compat
     )
 
     async with connectable.connect() as connection:
@@ -72,4 +74,3 @@ if context.is_offline_mode():
     run_migrations_offline()
 else:
     asyncio.run(run_migrations_online())
-
