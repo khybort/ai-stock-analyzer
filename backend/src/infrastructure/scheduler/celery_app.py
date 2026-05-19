@@ -9,24 +9,15 @@ from src.config import settings
 
 # Prometheus multiprocess mode — each fork worker writes its counters to
 # shared mmap files in PROMETHEUS_MULTIPROC_DIR; the master serves the
-# aggregated /metrics on port 9100.
-def _setup_prometheus_multiproc():
-    """Idempotent: clean & create the multiproc dir before celery starts."""
+# aggregated /metrics on port 9100. Stale process files are filtered out via
+# multiprocess.mark_process_dead() in worker_shutdown.
+def _ensure_multiproc_dir():
     mp_dir = os.environ.get("PROMETHEUS_MULTIPROC_DIR")
-    if not mp_dir:
-        return
-    # Wipe stale files from a previous run (otherwise old counters re-emit).
-    if os.path.isdir(mp_dir):
-        for entry in os.listdir(mp_dir):
-            try:
-                os.remove(os.path.join(mp_dir, entry))
-            except OSError:
-                pass
-    else:
+    if mp_dir:
         os.makedirs(mp_dir, exist_ok=True)
 
 
-_setup_prometheus_multiproc()
+_ensure_multiproc_dir()
 
 celery_app = Celery(
     "stock_analyzer",
