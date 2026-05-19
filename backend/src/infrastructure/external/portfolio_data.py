@@ -18,31 +18,57 @@ logger = logging.getLogger(__name__)
 class SECEdgarClient:
     """
     SEC EDGAR API Client for 13F Holdings
-    Fetches real institutional investor holdings from SEC filings
+    Fetches real institutional investor holdings from SEC filings.
+
+    Note: SEC splits its endpoints across two hosts. Submissions JSON +
+    files/* live on data.sec.gov; the actual filing archives (XML/HTML
+    documents) live on www.sec.gov. Using one base URL for both raises
+    404s on archive fetches.
     """
 
-    BASE_URL = "https://data.sec.gov"
+    DATA_BASE_URL = "https://data.sec.gov"  # submissions JSON + files/
+    WWW_BASE_URL = "https://www.sec.gov"  # archive documents
     SEARCH_URL = "https://efts.sec.gov/LATEST/search-index"
+    # Kept for backwards-compat with existing call sites that don't yet
+    # distinguish data vs www. New code should use the two specific URLs.
+    BASE_URL = DATA_BASE_URL
 
-    # SEC requires a user-agent with contact info
-    USER_AGENT = "StockAnalyzer/1.0 (contact@example.com)"
+    # SEC enforces a contact-bearing UA and quietly throttles generic ones.
+    # A browser-like signature plus a real email address is the documented
+    # pattern that consistently returns 200 from www.sec.gov.
+    USER_AGENT = (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 "
+        "ai-stock-analyzer admin@stockanalyzer.com"
+    )
 
     def __init__(self):
         self._rate_limit_delay = 0.1  # SEC requires max 10 requests/second
 
-    def _get_headers(self) -> dict:
+    def _headers_for(self, url: str) -> dict:
+        """Pick the right Host header for the URL host (data vs www)."""
+        if url.startswith(self.DATA_BASE_URL):
+            host = "data.sec.gov"
+        elif url.startswith(self.WWW_BASE_URL):
+            host = "www.sec.gov"
+        else:
+            # Fallback (e.g. efts.sec.gov search endpoint).
+            host = url.split("//", 1)[-1].split("/", 1)[0]
         return {
             "User-Agent": self.USER_AGENT,
-            "Accept": "application/json",
-            "Host": "data.sec.gov",
+            "Accept": "application/json, text/xml; q=0.9, */*; q=0.8",
+            "Host": host,
         }
+
+    def _get_headers(self) -> dict:  # backwards-compat
+        return self._headers_for(self.DATA_BASE_URL)
 
     async def _fetch(self, url: str) -> Optional[bytes]:
         """Fetch URL with rate limiting"""
         await asyncio.sleep(self._rate_limit_delay)
         try:
             timeout = aiohttp.ClientTimeout(total=30)
-            async with aiohttp.ClientSession(headers=self._get_headers()) as session:
+            async with aiohttp.ClientSession(headers=self._headers_for(url)) as session:
                 async with session.get(url, timeout=timeout) as response:
                     if response.status == 200:
                         return await response.read()
@@ -197,23 +223,51 @@ class SECEdgarClient:
                 logger.warning(f"No 13F filing found for CIK {cik}")
                 return []
 
-            # Fetch the infotable.xml (holdings data)
+            # Resolve the actual infotable filename. SEC stores it under
+            # filing-specific names (`informationtable.xml`,
+            # `form13fInfoTable.xml`, etc.), NOT a fixed `infotable.xml`.
+            # The directory's index.json lists every document; pick the
+            # XML one whose name looks like an information table.
             cik_padded = cik.zfill(10)
             acc_clean = latest_13f.replace("-", "")
+            filing_dir = f"{self.WWW_BASE_URL}/Archives/edgar/data/{cik_padded}/{acc_clean}"
 
-            # Try JSON format first
-            info_url = (
-                f"{self.BASE_URL}/Archives/edgar/data/{cik_padded}/{acc_clean}/infotable.json"
-            )
-            holdings_data = await self._fetch_json(info_url)
+            index_data = await self._fetch_json(f"{filing_dir}/index.json")
+            if not index_data:
+                logger.warning(f"No filing index for CIK {cik} accession {acc_clean}")
+                return []
 
-            if holdings_data:
-                return self._parse_13f_json(holdings_data, latest_date)
+            # The information table is the only XML in the filing besides
+            # the cover sheet (`primary_doc.xml`). Names vary — sometimes
+            # they're descriptive (`information_table.xml`), often they're
+            # opaque numeric IDs (`53405.xml`). Pick the first non-primary
+            # XML, with a soft preference for tables-looking names.
+            xml_files = [
+                (item.get("name") or "")
+                for item in (index_data.get("directory", {}).get("item", []) or [])
+                if (item.get("name") or "").lower().endswith(".xml")
+                and (item.get("name") or "").lower() != "primary_doc.xml"
+            ]
+            infotable_file: Optional[str] = None
+            for candidate in xml_files:
+                lower = candidate.lower()
+                if (
+                    "information" in lower
+                    or "infotable" in lower
+                    or "holdings" in lower
+                    or "table" in lower
+                ):
+                    infotable_file = candidate
+                    break
+            if not infotable_file and xml_files:
+                # No naming hint — assume the lone non-primary XML is it.
+                infotable_file = xml_files[0]
 
-            # Fallback to XML
-            xml_url = f"{self.BASE_URL}/Archives/edgar/data/{cik_padded}/{acc_clean}/infotable.xml"
-            xml_data = await self._fetch(xml_url)
+            if not infotable_file:
+                logger.warning(f"No infotable XML found in filing {acc_clean} for CIK {cik}")
+                return []
 
+            xml_data = await self._fetch(f"{filing_dir}/{infotable_file}")
             if xml_data:
                 return self._parse_13f_xml(xml_data, latest_date)
 
@@ -270,9 +324,17 @@ class SECEdgarClient:
     def _parse_13f_xml(self, xml_data: bytes, filing_date: str) -> List[Dict[str, Any]]:
         """Parse 13F holdings from XML format"""
         try:
-            # Remove namespace for easier parsing
-            xml_str = xml_data.decode("utf-8")
-            xml_str = re.sub(r'xmlns[^"]*"[^"]*"', "", xml_str)
+            # SEC infotable XML uses xmlns declarations and prefixed
+            # elements (`<ns1:infoTable>`) plus prefixed attributes
+            # (`xsi:schemaLocation="..."`). ElementTree raises
+            # "unbound prefix" if a prefix is referenced without its xmlns
+            # declaration. Strip all three: the xmlns declarations, the
+            # prefix on every tag name, and the prefix on every attribute
+            # name. Result is a plain namespaced-free document.
+            xml_str = xml_data.decode("utf-8", errors="ignore")
+            xml_str = re.sub(r'\sxmlns(?::[A-Za-z_][\w.-]*)?="[^"]*"', "", xml_str)
+            xml_str = re.sub(r"<(/?)[A-Za-z_][\w.-]*:", r"<\1", xml_str)
+            xml_str = re.sub(r"\s[A-Za-z_][\w.-]*:([A-Za-z_][\w.-]*=)", r" \1", xml_str)
 
             root = ET.fromstring(xml_str)
             holdings = []
@@ -443,6 +505,8 @@ class ETFDataClient:
 
     # ARK Invest API
     ARK_API = "https://arkfunds.io/api/v2/etf/holdings"
+    # Known ARK fund symbols — anything else routes to yfinance fallback.
+    ARK_SYMBOLS = frozenset({"ARKK", "ARKQ", "ARKW", "ARKG", "ARKF", "ARKX", "PRNT", "IZRL"})
 
     async def get_ark_holdings(self, fund: str = "ARKK") -> List[Dict[str, Any]]:
         """Get ARK ETF holdings from their API"""
@@ -457,6 +521,9 @@ class ETFDataClient:
 
                     data = await response.json()
 
+                    # ARK's `weight` field is already a percentage (e.g.
+                    # 5.57 for 5.57%). Don't multiply by 100 — that produces
+                    # nonsensical numbers like 1116% for TSLA.
                     holdings = []
                     for h in data.get("holdings", [])[:20]:
                         holdings.append(
@@ -464,7 +531,7 @@ class ETFDataClient:
                                 "symbol": h.get("ticker", ""),
                                 "name": h.get("company", ""),
                                 "shares": h.get("shares", 0),
-                                "weight_percent": float(h.get("weight", 0)) * 100,
+                                "weight_percent": float(h.get("weight", 0)),
                                 "market_value": h.get("market_value", 0),
                             }
                         )
@@ -474,6 +541,53 @@ class ETFDataClient:
         except Exception as e:
             logger.error(f"ARK holdings fetch error: {e}")
             return []
+
+    @staticmethod
+    def _yf_top_holdings_sync(symbol: str) -> List[Dict[str, Any]]:
+        """yfinance `funds_data.top_holdings` — broad ETF fallback.
+
+        Yahoo's quoteSummary `topHoldings` module is unreliable for the
+        large passive ETFs (SPY/QQQ/VTI/VOO/IWM/DIA); the yfinance
+        package exposes a separate fund-data endpoint that does return
+        top-10 holdings for those tickers.
+        """
+        try:
+            import yfinance as yf
+
+            ticker = yf.Ticker(symbol.upper())
+            fund = getattr(ticker, "funds_data", None)
+            if fund is None:
+                return []
+            try:
+                top = fund.top_holdings  # pandas.DataFrame
+            except Exception as e:  # pragma: no cover - yfinance internals
+                logger.debug(f"yfinance top_holdings raised for {symbol}: {e}")
+                return []
+            if top is None or getattr(top, "empty", True):
+                return []
+
+            holdings: List[Dict[str, Any]] = []
+            for sym, row in top.iterrows():
+                try:
+                    pct_raw = row.get("Holding Percent", row.get("holdingPercent", 0))
+                    pct = float(pct_raw) * 100 if pct_raw is not None else 0.0
+                except Exception:
+                    pct = 0.0
+                holdings.append(
+                    {
+                        "symbol": str(sym).upper(),
+                        "name": str(row.get("Name", sym) or sym),
+                        "weight_percent": round(pct, 2),
+                    }
+                )
+            return holdings
+        except Exception as e:
+            logger.warning(f"yfinance funds_data fetch failed for {symbol}: {e}")
+            return []
+
+    async def get_yfinance_top_holdings(self, symbol: str) -> List[Dict[str, Any]]:
+        """Async wrapper — yfinance is sync, so run it in a thread."""
+        return await asyncio.to_thread(self._yf_top_holdings_sync, symbol)
 
 
 class DynamicPortfolioService:
@@ -488,6 +602,43 @@ class DynamicPortfolioService:
         self.etf_client = ETFDataClient()
         self._cache = {}
         self._cache_ttl = 1800  # 30 min cache
+
+    @staticmethod
+    def _yf_quote_batch(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
+        """yfinance-based fallback for Yahoo /v7/finance/quote.
+
+        Yahoo's public quote endpoint now requires a crumb cookie and
+        often returns an empty result without one. yfinance handles the
+        auth internally, so we use it as a fallback for symbol → price
+        enrichment when the direct HTTP call yields nothing.
+        """
+        try:
+            import yfinance as yf
+        except Exception:
+            return {}
+        out: Dict[str, Dict[str, Any]] = {}
+        if not symbols:
+            return out
+        try:
+            tickers = yf.Tickers(" ".join(symbols))
+            for sym in symbols:
+                try:
+                    info = tickers.tickers[sym].info or {}
+                except Exception:
+                    info = {}
+                if not info:
+                    continue
+                out[sym] = {
+                    "symbol": sym,
+                    "name": info.get("longName") or info.get("shortName", ""),
+                    "price": info.get("regularMarketPrice") or info.get("currentPrice"),
+                    "change_percent": info.get("regularMarketChangePercent"),
+                    "sector": info.get("sector", ""),
+                    "industry": info.get("industry", ""),
+                }
+        except Exception as e:
+            logger.debug(f"yfinance batch quote failed: {e}")
+        return out
 
     async def search_institutional_investors(self, query: str) -> List[Dict[str, Any]]:
         """Search for institutional investors by name"""
@@ -518,23 +669,35 @@ class DynamicPortfolioService:
         company_info = await self.sec_client.get_company_filings(cik)
         company_name = company_info.get("name", investor_name or f"CIK {cik}")
 
-        # Get real-time prices for top holdings
-        # First, map CUSIP to symbols
-        symbols = await self._cusip_to_symbols([h["cusip"] for h in holdings[:15]])
+        # CUSIP → ticker symbol mapping for every holding (not just top 15).
+        # The symbol drives the clickable link to /stocks/<symbol> in the UI,
+        # so we MUST assign it even if real-time price enrichment fails.
+        all_cusips = [h.get("cusip", "") for h in holdings if h.get("cusip")]
+        symbols = await self._cusip_to_symbols(all_cusips) if all_cusips else {}
 
-        # Enrich with prices
+        for holding in holdings:
+            cusip = holding.get("cusip", "")
+            mapped = symbols.get(cusip)
+            if mapped:
+                holding["symbol"] = mapped
+
+        # Best-effort price enrichment. Yahoo's /v7/finance/quote requires a
+        # crumb cookie nowadays and often returns empty; if that happens we
+        # still ship the holdings list with symbols + names. Falls back to
+        # yfinance for resilience.
         if symbols:
-            prices = await self.yahoo_client.get_quotes(list(symbols.values()))
-
-            for holding in holdings:
-                cusip = holding.get("cusip", "")
-                symbol = symbols.get(cusip, "")
-                if symbol and symbol in prices:
-                    price_data = prices[symbol]
-                    holding["symbol"] = symbol
-                    holding["current_price"] = price_data.get("price")
-                    holding["daily_change_percent"] = price_data.get("change_percent")
-                    holding["sector"] = price_data.get("sector", "")
+            unique_symbols = list({s for s in symbols.values() if s})
+            prices = await self.yahoo_client.get_quotes(unique_symbols)
+            if not prices:
+                prices = await asyncio.to_thread(self._yf_quote_batch, unique_symbols)
+            if prices:
+                for holding in holdings:
+                    sym = holding.get("symbol")
+                    if sym and sym in prices:
+                        pd = prices[sym]
+                        holding["current_price"] = pd.get("price")
+                        holding["daily_change_percent"] = pd.get("change_percent")
+                        holding["sector"] = pd.get("sector", "")
 
         # Calculate portfolio performance
         total_daily_change = 0
@@ -586,14 +749,20 @@ class DynamicPortfolioService:
             if (datetime.utcnow() - timestamp).seconds < self._cache_ttl:
                 return cached
 
-        # Try ARK API first for ARK funds
+        # Resolution order:
+        #   1. ARK Funds JSON API (only the ARK family)
+        #   2. yfinance `funds_data.top_holdings` — works for SPY/QQQ/etc.
+        #   3. Yahoo `quoteSummary?modules=topHoldings` — last-resort fallback
         holdings = []
-        if symbol.startswith("ARK"):
-            holdings = await self.etf_client.get_ark_holdings(symbol)
+        sym_upper = symbol.upper()
+        if sym_upper in self.etf_client.ARK_SYMBOLS:
+            holdings = await self.etf_client.get_ark_holdings(sym_upper)
 
-        # Fallback to Yahoo Finance
         if not holdings:
-            holdings = await self.yahoo_client.get_etf_holdings(symbol)
+            holdings = await self.etf_client.get_yfinance_top_holdings(sym_upper)
+
+        if not holdings:
+            holdings = await self.yahoo_client.get_etf_holdings(sym_upper)
 
         if not holdings:
             return {"error": f"No holdings found for {symbol}"}
@@ -650,16 +819,19 @@ class DynamicPortfolioService:
         ``status="unavailable"`` so the UI can render a placeholder with a
         retry button instead of silently dropping the row.
         """
-        # 8 widely-followed 13F filers (public SEC CIK identifiers).
+        # 9 widely-followed 13F filers — every CIK verified against SEC
+        # submissions API so the displayed manager always matches the
+        # actual filer (mismatches cause UX confusion).
         famous_investors = [
             {"cik": "0001067983", "name": "Berkshire Hathaway", "manager": "Warren Buffett"},
             {"cik": "0001350694", "name": "Bridgewater Associates", "manager": "Ray Dalio"},
             {"cik": "0001649339", "name": "Scion Asset Management", "manager": "Michael Burry"},
             {"cik": "0001336528", "name": "Pershing Square", "manager": "Bill Ackman"},
-            {"cik": "0001029160", "name": "ARK Investment Management", "manager": "Cathie Wood"},
-            {"cik": "0001603466", "name": "Tiger Global Management", "manager": "Chase Coleman"},
-            {"cik": "0001603835", "name": "Soros Fund Management", "manager": "George Soros"},
-            {"cik": "0001656456", "name": "Appaloosa Management", "manager": "David Tepper"},
+            {"cik": "0001029160", "name": "Soros Fund Management", "manager": "George Soros"},
+            {"cik": "0001603466", "name": "Point72 Asset Management", "manager": "Steve Cohen"},
+            {"cik": "0001656456", "name": "Appaloosa", "manager": "David Tepper"},
+            {"cik": "0001697748", "name": "ARK Investment Management", "manager": "Cathie Wood"},
+            {"cik": "0001167483", "name": "Tiger Global Management", "manager": "Chase Coleman"},
         ]
 
         # Popular broad-market + thematic ETFs.
@@ -682,36 +854,46 @@ class DynamicPortfolioService:
         portfolios: List[Dict[str, Any]] = []
         for i, result in enumerate(results):
             is_investor = i < len(famous_investors)
-            spec_name = famous_investors[i]["name"] if is_investor else famous_etfs[i - len(famous_investors)]
+            spec_name = (
+                famous_investors[i]["name"]
+                if is_investor
+                else famous_etfs[i - len(famous_investors)]
+            )
             spec_manager = famous_investors[i]["manager"] if is_investor else None
             kind = "13f" if is_investor else "etf"
 
             if isinstance(result, Exception):
                 err_message = str(result) or result.__class__.__name__
-                portfolios.append({
-                    "id": len(portfolios) + 1,
-                    "name": spec_name,
-                    "manager": spec_manager,
-                    "type": kind,
-                    "status": "unavailable",
-                    "error": err_message,
-                    "holdings": [],
-                    "total_value": 0,
-                })
+                portfolios.append(
+                    {
+                        "id": len(portfolios) + 1,
+                        "name": spec_name,
+                        "manager": spec_manager,
+                        "type": kind,
+                        "status": "unavailable",
+                        "error": err_message,
+                        "holdings": [],
+                        "total_value": 0,
+                    }
+                )
                 continue
 
             if not isinstance(result, dict) or result.get("error"):
-                portfolios.append({
-                    "id": len(portfolios) + 1,
-                    "name": spec_name,
-                    "manager": spec_manager,
-                    "type": kind,
-                    "status": "unavailable",
-                    "error": (result.get("error") if isinstance(result, dict) else "unknown error")
-                    or "Upstream data unavailable",
-                    "holdings": [],
-                    "total_value": 0,
-                })
+                portfolios.append(
+                    {
+                        "id": len(portfolios) + 1,
+                        "name": spec_name,
+                        "manager": spec_manager,
+                        "type": kind,
+                        "status": "unavailable",
+                        "error": (
+                            result.get("error") if isinstance(result, dict) else "unknown error"
+                        )
+                        or "Upstream data unavailable",
+                        "holdings": [],
+                        "total_value": 0,
+                    }
+                )
                 continue
 
             result["id"] = len(portfolios) + 1
