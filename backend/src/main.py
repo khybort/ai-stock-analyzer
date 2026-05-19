@@ -35,10 +35,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Failed to connect to Redis: {e}")
     
-    # Connect to Kafka
+    # Connect to Kafka (no-op when KAFKA_ENABLED=false)
     try:
         kafka_producer.connect()
-        logger.info("Connected to Kafka")
+        if kafka_producer._producer:
+            logger.info("Connected to Kafka")
     except Exception as e:
         logger.error(f"Failed to connect to Kafka: {e}")
     

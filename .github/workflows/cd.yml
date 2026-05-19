@@ -1,75 +1,79 @@
 name: CD Pipeline
 
+# Deploys the frontend to Vercel and the backend services to Railway
+# on every push to `main` (and manual dispatch). Required secrets:
+#
+#   VERCEL_TOKEN          - account scope, https://vercel.com/account/tokens
+#   VERCEL_ORG_ID         - from `vercel link` or .vercel/project.json
+#   VERCEL_PROJECT_ID     - same source as VERCEL_ORG_ID
+#   RAILWAY_TOKEN         - project token, Railway → Project → Settings → Tokens
+#
+# Optional repo VARIABLES (Settings → Secrets and variables → Variables):
+#   RAILWAY_SERVICE_WEB     defaults to "backend"
+#   RAILWAY_SERVICE_WORKER  defaults to "celery-worker"
+#   RAILWAY_SERVICE_BEAT    defaults to "celery-beat"
+#
+# Railway expects DATABASE_URL (Neon), REDIS_URL (Railway plugin),
+# JWT_SECRET_KEY, KAFKA_ENABLED=false, ADMIN_EMAIL/ADMIN_PASSWORD and any
+# vendor API keys to be set in each service's dashboard.
+
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
 
-env:
-  KUBERNETES_VERSION: '1.28'
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  deploy-staging:
-    name: Deploy to Staging
+  deploy-frontend:
+    name: Deploy frontend (Vercel)
     runs-on: ubuntu-latest
-    environment: staging
-    
     steps:
-      - name: Checkout code
+      - name: Checkout
         uses: actions/checkout@v4
-      
-      - name: Set up kubectl
-        uses: azure/setup-kubectl@v3
-        with:
-          version: ${{ env.KUBERNETES_VERSION }}
-      
-      - name: Configure kubectl
-        run: |
-          echo "${{ secrets.KUBECONFIG_STAGING }}" | base64 -d > kubeconfig
-          export KUBECONFIG=./kubeconfig
-      
-      - name: Deploy to Kubernetes (Staging)
-        run: |
-          export KUBECONFIG=./kubeconfig
-          kubectl apply -f k8s/
-          kubectl set image deployment/backend-deployment \
-            backend=${{ secrets.DOCKER_USERNAME }}/ai-stock-analyzer:${{ github.sha }} \
-            -n staging || true
-          kubectl rollout status deployment/backend-deployment -n staging
 
-  deploy-production:
-    name: Deploy to Production
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel environment
+        run: vercel pull --yes --environment=production --token=${{ secrets.VERCEL_TOKEN }}
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      - name: Build (Vercel)
+        run: vercel build --prod --token=${{ secrets.VERCEL_TOKEN }}
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      - name: Deploy to Vercel (production)
+        run: vercel deploy --prebuilt --prod --token=${{ secrets.VERCEL_TOKEN }}
+        env:
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+  deploy-backend:
+    name: Deploy backend (Railway)
     runs-on: ubuntu-latest
-    environment: production
-    needs: deploy-staging
-    if: github.ref == 'refs/heads/main'
-    
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - ${{ vars.RAILWAY_SERVICE_WEB    || 'backend' }}
+          - ${{ vars.RAILWAY_SERVICE_WORKER || 'celery-worker' }}
+          - ${{ vars.RAILWAY_SERVICE_BEAT   || 'celery-beat' }}
     steps:
-      - name: Checkout code
+      - name: Checkout
         uses: actions/checkout@v4
-      
-      - name: Set up kubectl
-        uses: azure/setup-kubectl@v3
-        with:
-          version: ${{ env.KUBERNETES_VERSION }}
-      
-      - name: Configure kubectl
-        run: |
-          echo "${{ secrets.KUBECONFIG_PRODUCTION }}" | base64 -d > kubeconfig
-          export KUBECONFIG=./kubeconfig
-      
-      - name: Deploy to Kubernetes (Production)
-        run: |
-          export KUBECONFIG=./kubeconfig
-          kubectl apply -f k8s/
-          kubectl set image deployment/backend-deployment \
-            backend=${{ secrets.DOCKER_USERNAME }}/ai-stock-analyzer:${{ github.sha }} \
-            -n production || true
-          kubectl rollout status deployment/backend-deployment -n production
-      
-      - name: Run smoke tests
-        run: |
-          export KUBECONFIG=./kubeconfig
-          # Add smoke tests here
-          echo "Running smoke tests..."
 
+      - name: Install Railway CLI
+        run: npm install --global @railway/cli
+
+      - name: Deploy ${{ matrix.service }}
+        working-directory: ./backend
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: railway up --service "${{ matrix.service }}" --detach

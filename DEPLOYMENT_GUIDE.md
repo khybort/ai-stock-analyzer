@@ -1,302 +1,205 @@
-# Deployment Guide
+# Deployment Guide — Vercel + Neon + Railway
 
-## 🚀 Deployment Flow
+This project deploys to three managed services. Frontend lives on Vercel, the database is hosted on Neon, and the FastAPI + Celery stack runs on Railway. CI/CD is wired up in `.github/workflows/cd.yml`.
 
-### 1. Pre-Deployment Checklist
+```
+                ┌────────────┐                ┌──────────┐
+   browser ───▶ │   Vercel   │ ── /api/* ──▶  │ Railway  │ ── SQL ──▶ Neon (Postgres)
+                │  (Next.js) │                │ FastAPI  │
+                └────────────┘                │ + Celery │
+                                              │ + Redis  │
+                                              └──────────┘
+```
 
-- [ ] All tests passing
-- [ ] Code review completed
-- [ ] Environment variables configured
-- [ ] Database migrations ready
-- [ ] SSL certificates obtained (production)
-- [ ] Domain configured
-- [ ] DNS records set up
+Production deliberately runs **without Kafka**. The backend's
+`KafkaProducerService` becomes a silent no-op when `KAFKA_ENABLED=false`.
 
-### 2. Deployment Environments
+---
 
-#### Staging Environment
-- **Purpose**: Pre-production testing
-- **URL**: `staging.yourdomain.com`
-- **Database**: Separate staging database
-- **Auto-deploy**: On merge to `develop` branch
+## 1. Neon (Postgres)
 
-#### Production Environment
-- **Purpose**: Live application
-- **URL**: `yourdomain.com`
-- **Database**: Production database with backups
-- **Auto-deploy**: On merge to `main` branch (after staging)
+1. Sign in at [neon.tech](https://neon.tech) and create a new project (region
+   close to where Railway will run).
+2. Inside the project, open **Connection details** → choose the **pooled**
+   connection string (it ends in `-pooler.<region>.aws.neon.tech`).
+3. Replace the `postgresql://` scheme with **`postgresql+asyncpg://`** so
+   SQLAlchemy's async driver picks it up. Example:
 
-### 3. Deployment Steps
-
-#### Automated Deployment (CI/CD)
-
-1. **Push to Main Branch**
    ```
-   git push origin main
+   postgresql+asyncpg://user:pass@ep-foo-bar-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require
    ```
 
-2. **CI Pipeline Runs**
-   - Lint & Code Quality checks
-   - Unit & Integration tests
-   - Security scans
-   - Docker image build
+4. Save this URL — you'll paste it into Railway as `DATABASE_URL` in step 3.
 
-3. **CD Pipeline Runs**
-   - Deploy to Staging
-   - Run smoke tests
-   - Deploy to Production (if staging successful)
+The Alembic migrations and admin seed run automatically on backend startup
+(`docker-entrypoint.sh`), so the first deploy creates every table.
 
-#### Manual Deployment
+---
+
+## 2. Railway (backend + worker + beat + redis)
+
+You'll create one Railway **project** with four services:
+
+| Service          | Type              | Start command                                                                    |
+|------------------|-------------------|----------------------------------------------------------------------------------|
+| `backend`        | from GitHub repo  | *(default — uses Dockerfile CMD)* `uvicorn src.main:app --host 0.0.0.0 --port $PORT` |
+| `celery-worker`  | from GitHub repo  | `celery -A src.infrastructure.scheduler.celery_app worker --loglevel=info`        |
+| `celery-beat`    | from GitHub repo  | `celery -A src.infrastructure.scheduler.celery_app beat --loglevel=info`          |
+| `redis`          | template — Redis  | *(managed plugin, no command)*                                                    |
+
+### 2.1 Create the project
+1. Sign in at [railway.com](https://railway.com), **New project** → **Deploy from GitHub repo** → pick this repo.
+2. Railway scans the repo and offers to deploy. Set **Root Directory = `backend`** so it picks up `backend/Dockerfile` and `backend/railway.json`.
+3. Name this first service **`backend`**.
+
+### 2.2 Add the worker and the beat scheduler
+For each: **+ New** → **GitHub Repo** → same repo, same root dir (`backend`), then **Settings → Deploy → Custom Start Command** overrides the default `CMD`:
+
+- `celery-worker`: `celery -A src.infrastructure.scheduler.celery_app worker --loglevel=info`
+- `celery-beat`: `celery -A src.infrastructure.scheduler.celery_app beat --loglevel=info`
+
+These services share the same image, so they redeploy together on each push.
+
+### 2.3 Add Redis
+**+ New** → **Database → Redis**. Railway provisions it and exposes `REDIS_URL` as a project-scoped variable.
+
+### 2.4 Environment variables (all three backend services)
+Open **Variables** for `backend`, `celery-worker`, and `celery-beat` and set:
+
+```
+DATABASE_URL              = <Neon connection string from step 1>
+REDIS_URL                 = ${{Redis.REDIS_URL}}        # reference the Redis plugin
+CELERY_BROKER_URL         = ${{Redis.REDIS_URL}}/1
+CELERY_RESULT_BACKEND     = ${{Redis.REDIS_URL}}/2
+
+KAFKA_ENABLED             = false
+JWT_SECRET_KEY            = <generate: openssl rand -hex 32>
+ADMIN_EMAIL               = you@example.com
+ADMIN_PASSWORD            = <strong password — change after first login>
+
+CORS_ORIGINS              = https://your-app.vercel.app,https://stocks.<your-domain>
+DEBUG                     = false
+```
+
+Add any provider API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …) that the
+backend uses.
+
+### 2.5 Expose the backend publicly
+On the `backend` service → **Settings → Networking → Generate Domain**. Note
+the URL (e.g. `https://stock-analyzer-production.up.railway.app`) — Vercel
+needs it next.
+
+### 2.6 Get the Railway API token
+**Account → Tokens → New Token** (project scoped is fine). Save it as the
+GitHub secret `RAILWAY_TOKEN` in step 4.
+
+---
+
+## 3. Vercel (frontend)
+
+1. Sign in at [vercel.com](https://vercel.com), **Add New → Project** → import this repo.
+2. Vercel reads `vercel.json` at the repo root, which already sets:
+   - `framework: nextjs`
+   - `installCommand: cd frontend && npm ci`
+   - `buildCommand: cd frontend && npm run build`
+   - `outputDirectory: frontend/.next`
+3. **Environment Variables** (Production + Preview + Development):
+
+   ```
+   NEXT_PUBLIC_API_URL = https://<your-backend>.up.railway.app
+   NEXT_PUBLIC_WS_URL  = wss://<your-backend>.up.railway.app
+   ```
+
+4. Click **Deploy**. First build takes a few minutes.
+5. After it succeeds, copy the Vercel URL and go back to Railway →
+   `backend` → Variables → add it to `CORS_ORIGINS` (comma-separated).
+
+### 3.1 Link the project locally (for CI/CD)
+```bash
+cd /path/to/repo
+npx vercel link        # creates .vercel/project.json
+cat .vercel/project.json
+```
+You'll get `orgId` and `projectId` — those are the secrets `VERCEL_ORG_ID`
+and `VERCEL_PROJECT_ID`.
+
+### 3.2 Vercel API token
+**Account Settings → Tokens → Create** (full account scope). Save as
+`VERCEL_TOKEN`.
+
+---
+
+## 4. GitHub secrets
+
+Repo → **Settings → Secrets and variables → Actions → Secrets**:
+
+| Secret              | Value                                                |
+|---------------------|------------------------------------------------------|
+| `VERCEL_TOKEN`      | from §3.2                                            |
+| `VERCEL_ORG_ID`     | from `.vercel/project.json`                          |
+| `VERCEL_PROJECT_ID` | from `.vercel/project.json`                          |
+| `RAILWAY_TOKEN`     | from §2.6                                            |
+
+**Optional repo variables** (Variables tab, not Secrets) override the
+default Railway service names if you renamed them:
+
+| Variable                 | Default          |
+|--------------------------|------------------|
+| `RAILWAY_SERVICE_WEB`    | `backend`        |
+| `RAILWAY_SERVICE_WORKER` | `celery-worker`  |
+| `RAILWAY_SERVICE_BEAT`   | `celery-beat`    |
+
+---
+
+## 5. First deploy
 
 ```bash
-# 1. Build Docker images
-docker-compose build
-
-# 2. Run database migrations
-docker-compose run backend alembic upgrade head
-
-# 3. Start services
-docker-compose up -d
-
-# 4. Check health
-curl http://localhost/health
+git push origin main
 ```
 
-### 4. Nginx Configuration
+Watch the workflow at **Actions → CD Pipeline**. It runs two jobs in parallel:
 
-#### Development
-```nginx
-# nginx/nginx.conf
-# Basic reverse proxy setup
-```
+- `deploy-frontend` → Vercel CLI pulls config, builds, and deploys to
+  production.
+- `deploy-backend` → matrix job that runs `railway up --service <name>`
+  for each of the three backend services.
 
-#### Production
-```nginx
-# SSL/TLS configuration
-# Rate limiting
-# Caching
-# Security headers
-```
+The matrix uses `fail-fast: false`, so one failing service won't cancel the
+others.
 
-### 5. SSL/TLS Setup
+---
 
-#### Using Let's Encrypt
+## 6. Smoke test
 
-```bash
-# Install certbot
-apt-get install certbot python3-certbot-nginx
-
-# Obtain certificate
-certbot --nginx -d yourdomain.com -d www.yourdomain.com
-
-# Auto-renewal
-certbot renew --dry-run
-```
-
-#### Manual SSL Setup
-
-1. Obtain SSL certificates
-2. Place in `nginx/ssl/` directory
-3. Update `nginx.conf` with SSL configuration
-4. Restart nginx
-
-### 6. Database Migrations
-
-```bash
-# Staging
-docker-compose -f docker-compose.staging.yml run backend alembic upgrade head
-
-# Production
-docker-compose -f docker-compose.prod.yml run backend alembic upgrade head
-```
-
-### 7. Health Checks
-
-#### Application Health
-```bash
-curl http://yourdomain.com/health
-```
-
-#### Service Health
 ```bash
 # Backend
-curl http://yourdomain.com/api/v1/health
+curl https://<railway-domain>/health
+# → {"status":"healthy"}
 
 # Frontend
-curl http://yourdomain.com/
-
-# Database
-docker-compose exec postgres pg_isready
+open https://<vercel-domain>
+# Log in with the admin credentials you set in Railway.
 ```
 
-### 8. Rollback Strategy
+If `/health` returns 503 with `database: false`, double-check `DATABASE_URL`
+uses `postgresql+asyncpg://` and includes `?sslmode=require`.
 
-#### Automatic Rollback
-- Kubernetes: Automatic rollback on health check failure
-- Docker Compose: Manual rollback
-
-#### Manual Rollback
-
-```bash
-# 1. Stop current deployment
-docker-compose down
-
-# 2. Checkout previous version
-git checkout <previous-commit>
-
-# 3. Rebuild and deploy
-docker-compose build
-docker-compose up -d
-```
-
-### 9. Blue-Green Deployment
-
-#### Setup
-1. Deploy new version to "green" environment
-2. Run smoke tests
-3. Switch traffic from "blue" to "green"
-4. Monitor for issues
-5. Keep "blue" as backup
-
-#### Implementation
-```yaml
-# Kubernetes deployment with blue-green strategy
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: backend-blue
-spec:
-  replicas: 3
-  # ... blue deployment config
 ---
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: backend-green
-spec:
-  replicas: 3
-  # ... green deployment config
-```
 
-### 10. Canary Deployment
+## 7. Rolling back
 
-#### Setup
-1. Deploy new version to small percentage of traffic
-2. Monitor metrics
-3. Gradually increase traffic
-4. Full rollout if successful
+- **Vercel** — Project → Deployments → pick a previous one → **Promote to Production**.
+- **Railway** — each service has a **Deployments** tab with rollback per deploy.
 
-### 11. Monitoring
+---
 
-#### Application Metrics
-- Response times
-- Error rates
-- Request rates
-- Resource usage
+## 8. Local development (unchanged)
 
-#### Infrastructure Metrics
-- CPU usage
-- Memory usage
-- Disk I/O
-- Network I/O
+Local dev still uses docker-compose and Caddy at `https://stocks.localhost:8443`:
 
-#### Alerts
-- High error rate
-- Slow response times
-- Resource exhaustion
-- Service downtime
-
-### 12. Post-Deployment
-
-#### Verification
-- [ ] Health checks passing
-- [ ] Smoke tests passing
-- [ ] Key features working
-- [ ] Performance acceptable
-- [ ] No errors in logs
-
-#### Monitoring
-- Watch error logs
-- Monitor performance metrics
-- Check user feedback
-- Verify database connections
-
-### 13. Troubleshooting
-
-#### Common Issues
-
-**Issue**: Service not starting
-- Check logs: `docker-compose logs <service>`
-- Verify environment variables
-- Check dependencies
-
-**Issue**: Database connection failed
-- Verify DATABASE_URL
-- Check network connectivity
-- Verify database is running
-
-**Issue**: Nginx 502 Bad Gateway
-- Check backend health
-- Verify nginx configuration
-- Check service dependencies
-
-**Issue**: SSL certificate errors
-- Verify certificate validity
-- Check certificate paths
-- Verify nginx SSL configuration
-
-### 14. Backup Strategy
-
-#### Database Backups
 ```bash
-# Automated daily backups
-docker-compose exec postgres pg_dump -U user stock_analyzer > backup_$(date +%Y%m%d).sql
+make up        # dev profile — hot reload everywhere
+make up-prod   # production profile — same images, no hot reload
 ```
 
-#### Configuration Backups
-- Version control (Git)
-- Encrypted secrets storage
-- Regular backup verification
-
-### 15. Scaling
-
-#### Horizontal Scaling
-- Add more backend instances
-- Load balancer configuration
-- Database read replicas
-
-#### Vertical Scaling
-- Increase resource limits
-- Optimize application code
-- Database query optimization
-
-## 📋 Deployment Checklist
-
-### Pre-Deployment
-- [ ] Code reviewed and approved
-- [ ] Tests passing
-- [ ] Documentation updated
-- [ ] Environment variables set
-- [ ] Database migrations tested
-
-### Deployment
-- [ ] Build successful
-- [ ] Images pushed to registry
-- [ ] Services deployed
-- [ ] Health checks passing
-- [ ] Smoke tests passing
-
-### Post-Deployment
-- [ ] Monitoring active
-- [ ] Alerts configured
-- [ ] Backup verified
-- [ ] Documentation updated
-- [ ] Team notified
-
-## 🔗 Related Documentation
-
-- [CI/CD Guide](./CI_CD_GUIDE.md)
-- [Nginx Configuration](./nginx/nginx.conf)
-- [Docker Compose](./docker-compose.yml)
-- [Kubernetes Manifests](./k8s/)
-
+See the local `.env` file for `PUBLIC_HOST`, `CADDY_HTTP_PORT`, etc.

@@ -24,7 +24,10 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
     REDIS_CACHE_TTL: int = 3600  # 1 hour default
     
-    # Kafka
+    # Kafka — enabled in dev (docker-compose runs a broker). Set
+    # KAFKA_ENABLED=false in environments without a broker (Railway, Vercel
+    # previews) and the producer becomes a silent no-op.
+    KAFKA_ENABLED: bool = True
     KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
     KAFKA_GROUP_ID: str = "stock-analyzer-group"
     

@@ -1,0 +1,12 @@
+backend/
+nginx/
+caddy/
+loki/
+promtail/
+k8s/
+tests/
+docs/
+*.md
+docker-compose*.yml
+.github/
+.local-dev/

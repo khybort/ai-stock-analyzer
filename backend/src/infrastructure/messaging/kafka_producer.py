@@ -22,9 +22,13 @@ class KafkaProducerService:
     
     def __init__(self):
         self._producer: Optional[KafkaProducer] = None
-    
+        self._enabled: bool = getattr(settings, "KAFKA_ENABLED", True)
+
     def connect(self):
-        """Connect to Kafka"""
+        """Connect to Kafka. No-op when KAFKA_ENABLED is false."""
+        if not self._enabled:
+            logger.info("Kafka disabled (KAFKA_ENABLED=false); skipping connect")
+            return
         if not self._producer:
             self._producer = KafkaProducer(
                 bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS.split(','),
@@ -47,10 +51,14 @@ class KafkaProducerService:
         message: Dict[str, Any],
         key: Optional[str] = None,
     ) -> bool:
-        """Publish message to topic"""
+        """Publish message to topic. Returns False silently when Kafka is disabled."""
+        if not self._enabled:
+            return False
         if not self._producer:
             self.connect()
-        
+        if not self._producer:
+            return False
+
         try:
             future = self._producer.send(topic, value=message, key=key)
             # Wait for message to be sent

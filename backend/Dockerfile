@@ -55,6 +55,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 # Use entrypoint script
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
-# Default command
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Default command — shell form so ${PORT} expands at runtime (Railway/Render
+# assign a dynamic port; locally PORT is unset and we fall back to 8000).
+CMD uvicorn src.main:app --host 0.0.0.0 --port ${PORT:-8000}
 

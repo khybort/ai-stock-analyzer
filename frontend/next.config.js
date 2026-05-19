@@ -1,8 +1,10 @@
 /** @type {import('next').NextConfig} */
+// Standalone output is needed for the Docker image (self-hosted).
+// Vercel ships its own optimized build, so disable it there.
 const nextConfig = {
   reactStrictMode: true,
   swcMinify: true,
-  output: 'standalone',
+  ...(process.env.VERCEL ? {} : { output: 'standalone' }),
   eslint: {
     // Warning: This allows production builds to successfully complete even if
     // your project has ESLint errors.
