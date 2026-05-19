@@ -6,6 +6,7 @@ from src.infrastructure.database.base import Base
 
 class WatchlistModel(Base):
     """Watchlist database model"""
+
     __tablename__ = "watchlists"
 
     id = Column(Integer, primary_key=True, index=True)

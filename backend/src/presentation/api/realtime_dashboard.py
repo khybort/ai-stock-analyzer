@@ -3,7 +3,9 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.infrastructure.database.base import get_db, AsyncSessionLocal
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
-from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
+from src.infrastructure.database.repositories.recommendation_repository import (
+    RecommendationRepository,
+)
 from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
 from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.infrastructure.database.repositories.stock_repository import StockRepository
@@ -28,7 +30,7 @@ async def get_realtime_dashboard(
 ):
     """Get real-time dashboard data"""
     user_id = current_user["user_id"]
-    
+
     analysis_repo = AnalysisRepository(db)
     recommendation_repo = RecommendationRepository(db)
     schedule_repo = ScheduleRepository(db)
@@ -40,7 +42,7 @@ async def get_realtime_dashboard(
         analysis_repository=analysis_repo,
         recommendation_repository=recommendation_repo,
     )
-    
+
     dashboard_service = DashboardRealtimeService(
         analysis_repository=analysis_repo,
         recommendation_repository=recommendation_repo,
@@ -50,14 +52,14 @@ async def get_realtime_dashboard(
         widget_data_service=widget_data_service,
         watchlist_repository=watchlist_repo,
     )
-    
+
     data = await dashboard_service.get_realtime_dashboard_data(user_id)
-    
+
     # Start tracking stocks for this user
     symbols = [s["symbol"] for s in data.get("watched_stocks", [])]
     if symbols:
         await real_time_stock_service.start_tracking(symbols)
-    
+
     return data
 
 
@@ -67,7 +69,7 @@ async def realtime_dashboard_stream(websocket: WebSocket, token: str = None):
     if not token:
         await websocket.close(code=1008, reason="Token required")
         return
-    
+
     try:
         # Verify token
         payload = jwt.decode(
@@ -76,25 +78,29 @@ async def realtime_dashboard_stream(websocket: WebSocket, token: str = None):
             algorithms=[settings.JWT_ALGORITHM],
         )
         user_id = payload.get("sub")
-        
+
         if not user_id:
             await websocket.close(code=1008, reason="Invalid token")
             return
-        
+
         # Connect
         await manager.connect(websocket, user_id)
-        
+
         # Get initial dashboard data
         from src.infrastructure.database.base import AsyncSessionLocal
         from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
-        from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
+        from src.infrastructure.database.repositories.recommendation_repository import (
+            RecommendationRepository,
+        )
         from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
         from src.infrastructure.database.repositories.widget_repository import WidgetRepository
         from src.infrastructure.database.repositories.stock_repository import StockRepository
-        from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
+        from src.infrastructure.database.repositories.watchlist_repository import (
+            WatchlistRepository,
+        )
         from src.infrastructure.services.widget_data_service import WidgetDataService
         from src.infrastructure.services.dashboard_realtime_service import DashboardRealtimeService
-        
+
         async with AsyncSessionLocal() as session:
             analysis_repo = AnalysisRepository(session)
             recommendation_repo = RecommendationRepository(session)
@@ -107,7 +113,7 @@ async def realtime_dashboard_stream(websocket: WebSocket, token: str = None):
                 analysis_repository=analysis_repo,
                 recommendation_repository=recommendation_repo,
             )
-            
+
             dashboard_service = DashboardRealtimeService(
                 analysis_repository=analysis_repo,
                 recommendation_repository=recommendation_repo,
@@ -117,19 +123,21 @@ async def realtime_dashboard_stream(websocket: WebSocket, token: str = None):
                 widget_data_service=widget_data_service,
                 watchlist_repository=watchlist_repo,
             )
-            
+
             # Send initial data
             initial_data = await dashboard_service.get_realtime_dashboard_data(user_id)
-            await websocket.send_json({
-                "type": "dashboard_data",
-                "data": initial_data,
-            })
-            
+            await websocket.send_json(
+                {
+                    "type": "dashboard_data",
+                    "data": initial_data,
+                }
+            )
+
             # Start tracking stocks
             symbols = [s["symbol"] for s in initial_data.get("watched_stocks", [])]
             if symbols:
                 await real_time_stock_service.start_tracking(symbols)
-        
+
         # Keep connection alive and send updates
         while True:
             try:
@@ -150,7 +158,7 @@ async def realtime_dashboard_stream(websocket: WebSocket, token: str = None):
                             analysis_repository=analysis_repo,
                             recommendation_repository=recommendation_repo,
                         )
-                        
+
                         dashboard_service = DashboardRealtimeService(
                             analysis_repository=analysis_repo,
                             recommendation_repository=recommendation_repo,
@@ -159,19 +167,20 @@ async def realtime_dashboard_stream(websocket: WebSocket, token: str = None):
                             stock_repository=stock_repo,
                             widget_data_service=widget_data_service,
                         )
-                        
+
                         update_data = await dashboard_service.get_realtime_dashboard_data(user_id)
-                        await websocket.send_json({
-                            "type": "dashboard_update",
-                            "data": update_data,
-                        })
+                        await websocket.send_json(
+                            {
+                                "type": "dashboard_update",
+                                "data": update_data,
+                            }
+                        )
             except WebSocketDisconnect:
                 break
-    
+
     except JWTError:
         await websocket.close(code=1008, reason="Invalid token")
     except Exception as e:
         await websocket.close(code=1011, reason=f"Server error: {str(e)}")
     finally:
         manager.disconnect(websocket)
-

@@ -65,13 +65,9 @@ class RunBacktestUseCase:
             If the backtesting engine fails.
         """
         period = _choose_period(request.start_date, request.end_date)
-        logger.info(
-            "Fetching historical data for %s, period=%s", request.symbol, period
-        )
+        logger.info("Fetching historical data for %s, period=%s", request.symbol, period)
 
-        rows = await self._yahoo.get_historical_data(
-            request.symbol, period, "1d"
-        )
+        rows = await self._yahoo.get_historical_data(request.symbol, period, "1d")
 
         if not rows:
             raise ValueError(
@@ -91,9 +87,7 @@ class RunBacktestUseCase:
         except ValueError:
             raise
         except Exception as exc:
-            raise RuntimeError(
-                f"Backtesting engine error for {request.symbol}: {exc}"
-            ) from exc
+            raise RuntimeError(f"Backtesting engine error for {request.symbol}: {exc}") from exc
 
         logger.info(
             "Backtest complete: %s return=%.2f%% trades=%d",

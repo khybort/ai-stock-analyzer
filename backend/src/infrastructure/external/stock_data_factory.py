@@ -21,12 +21,15 @@ def get_stock_data_client() -> IStockDataClient:
 
     if provider == "yfinance":
         from src.infrastructure.external.yfinance_client import YFinanceClient
+
         return YFinanceClient()
 
     if provider == "yahoo_http":
         from src.infrastructure.external.yahoo_http_client import YahooHTTPClient
+
         return YahooHTTPClient()
 
     logger.warning(f"Unknown STOCK_DATA_PROVIDER '{provider}', falling back to yfinance")
     from src.infrastructure.external.yfinance_client import YFinanceClient
+
     return YFinanceClient()

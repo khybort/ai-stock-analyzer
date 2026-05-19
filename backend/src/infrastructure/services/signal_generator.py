@@ -101,9 +101,7 @@ def _bb_position(price: float, bb: dict) -> str:
     return "middle"
 
 
-async def _news_sentiment_score_24h(
-    news_repo: NewsRepository, stock_id: int
-) -> Optional[float]:
+async def _news_sentiment_score_24h(news_repo: NewsRepository, stock_id: int) -> Optional[float]:
     """Aggregate news sentiment across last 24h for a stock.
 
     Returns a signed score in [-1, 1]: (positive - negative) / total.
@@ -182,7 +180,11 @@ async def evaluate_symbol(
     bb = TechnicalAnalysisService.calculate_bollinger_bands(prices)
     bb_position = _bb_position(current_price, bb) if bb else None
     sma50 = TechnicalAnalysisService.calculate_moving_average(prices, 50)
-    sma200 = TechnicalAnalysisService.calculate_moving_average(prices, 200) if len(prices) >= 200 else None
+    sma200 = (
+        TechnicalAnalysisService.calculate_moving_average(prices, 200)
+        if len(prices) >= 200
+        else None
+    )
 
     news_repo = NewsRepository(session)
     news_score = await _news_sentiment_score_24h(news_repo, stock.id)

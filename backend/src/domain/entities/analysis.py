@@ -7,6 +7,7 @@ from enum import Enum
 
 class AnalysisType(str, Enum):
     """Analysis types"""
+
     TECHNICAL = "technical"
     FUNDAMENTAL = "fundamental"
     SENTIMENT = "sentiment"
@@ -15,6 +16,7 @@ class AnalysisType(str, Enum):
 
 class AnalysisStatus(str, Enum):
     """Analysis status"""
+
     PENDING = "pending"
     IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
@@ -23,7 +25,7 @@ class AnalysisStatus(str, Enum):
 
 class Analysis:
     """Analysis domain entity"""
-    
+
     def __init__(
         self,
         id: Optional[int],
@@ -47,28 +49,27 @@ class Analysis:
         self.status = status
         self.created_at = created_at or datetime.utcnow()
         self.completed_at = completed_at
-    
+
     def mark_in_progress(self) -> None:
         """Mark analysis as in progress"""
         self.status = AnalysisStatus.IN_PROGRESS
-    
+
     def complete(self, result: Dict[str, Any], confidence: Decimal) -> None:
         """Complete analysis with results"""
         self.result = result
         self.confidence = confidence
         self.status = AnalysisStatus.COMPLETED
         self.completed_at = datetime.utcnow()
-    
+
     def fail(self) -> None:
         """Mark analysis as failed"""
         self.status = AnalysisStatus.FAILED
         self.completed_at = datetime.utcnow()
-    
+
     def is_completed(self) -> bool:
         """Check if analysis is completed"""
         return self.status == AnalysisStatus.COMPLETED
-    
+
     def is_failed(self) -> bool:
         """Check if analysis failed"""
         return self.status == AnalysisStatus.FAILED
-

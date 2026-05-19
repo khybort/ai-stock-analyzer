@@ -10,8 +10,10 @@ from strawberry.scalars import JSON
 
 from enum import Enum
 
+
 class AnalysisTypeEnum(str, Enum):
     """Analysis type enum"""
+
     TECHNICAL = "technical"
     FUNDAMENTAL = "fundamental"
     SENTIMENT = "sentiment"
@@ -20,6 +22,7 @@ class AnalysisTypeEnum(str, Enum):
 
 class AnalysisStatusEnum(str, Enum):
     """Analysis status enum"""
+
     PENDING = "pending"
     IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
@@ -34,6 +37,7 @@ AnalysisStatusEnum = strawberry.enum(AnalysisStatusEnum)
 @strawberry.type
 class AnalysisType:
     """Analysis GraphQL type"""
+
     id: int
     stock_id: int
     user_id: int
@@ -46,4 +50,3 @@ class AnalysisType:
     model_name: Optional[str] = None
     created_at: datetime
     completed_at: Optional[datetime] = None
-

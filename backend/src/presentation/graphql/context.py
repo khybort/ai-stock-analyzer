@@ -8,7 +8,7 @@ from strawberry.types import Info
 
 class GraphQLContext:
     """GraphQL context"""
-    
+
     def __init__(
         self,
         db: AsyncSession,
@@ -21,4 +21,3 @@ class GraphQLContext:
 def get_context(info: Info) -> GraphQLContext:
     """Get GraphQL context"""
     return info.context
-

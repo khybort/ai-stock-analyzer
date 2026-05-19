@@ -49,4 +49,3 @@ router.include_router(financials_router, prefix="/stocks", tags=["Fundamentals"]
 router.include_router(backtest_router, prefix="/backtest", tags=["Backtesting"])
 router.include_router(market_router, tags=["Market Intelligence"])
 router.include_router(news_router, tags=["News"])
-

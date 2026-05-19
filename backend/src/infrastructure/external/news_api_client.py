@@ -18,7 +18,8 @@ class IStockNewsClient(Protocol):
 
     provider_name: str
 
-    async def fetch_for_symbol(self, symbol: str, limit: int = 10) -> List[Dict[str, Any]]: ...
+    async def fetch_for_symbol(self, symbol: str, limit: int = 10) -> List[Dict[str, Any]]:
+        ...
 
 
 def _parse_iso(ts: Optional[str]) -> datetime:
@@ -74,17 +75,19 @@ class MarketauxClient:
                 if (ent.get("symbol") or "").upper() == symbol.upper():
                     entity_score = ent.get("sentiment_score")
                     break
-            articles.append({
-                "external_id": item.get("uuid") or item.get("url"),
-                "title": item.get("title") or "",
-                "url": item.get("url") or "",
-                "source": item.get("source") or "marketaux",
-                "published_at": _parse_iso(item.get("published_at")),
-                "summary": item.get("description"),
-                "sentiment_score": entity_score,
-                "relevance_score": None,
-                "raw_provider": self.provider_name,
-            })
+            articles.append(
+                {
+                    "external_id": item.get("uuid") or item.get("url"),
+                    "title": item.get("title") or "",
+                    "url": item.get("url") or "",
+                    "source": item.get("source") or "marketaux",
+                    "published_at": _parse_iso(item.get("published_at")),
+                    "summary": item.get("description"),
+                    "sentiment_score": entity_score,
+                    "relevance_score": None,
+                    "raw_provider": self.provider_name,
+                }
+            )
         return articles
 
 
@@ -105,6 +108,7 @@ class FinnhubClient:
 
         # Finnhub requires a date range; query past 7 days to keep results tight.
         from datetime import date, timedelta
+
         to_date = date.today()
         from_date = to_date - timedelta(days=7)
         params = {
@@ -128,18 +132,22 @@ class FinnhubClient:
         articles = []
         for item in (payload or [])[:limit]:
             ts = item.get("datetime")
-            published = datetime.fromtimestamp(ts, tz=timezone.utc) if ts else datetime.now(timezone.utc)
-            articles.append({
-                "external_id": str(item.get("id") or item.get("url")),
-                "title": item.get("headline") or "",
-                "url": item.get("url") or "",
-                "source": item.get("source") or "finnhub",
-                "published_at": published,
-                "summary": item.get("summary"),
-                "sentiment_score": None,
-                "relevance_score": None,
-                "raw_provider": self.provider_name,
-            })
+            published = (
+                datetime.fromtimestamp(ts, tz=timezone.utc) if ts else datetime.now(timezone.utc)
+            )
+            articles.append(
+                {
+                    "external_id": str(item.get("id") or item.get("url")),
+                    "title": item.get("headline") or "",
+                    "url": item.get("url") or "",
+                    "source": item.get("source") or "finnhub",
+                    "published_at": published,
+                    "summary": item.get("summary"),
+                    "sentiment_score": None,
+                    "relevance_score": None,
+                    "raw_provider": self.provider_name,
+                }
+            )
         return articles
 
 

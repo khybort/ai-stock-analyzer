@@ -13,10 +13,10 @@ from src.infrastructure.database.models.stock import StockModel, StockPriceModel
 
 class StockRepository(IStockRepository):
     """Stock repository implementation"""
-    
+
     def __init__(self, session: AsyncSession):
         self._session = session
-    
+
     async def create(self, stock: Stock) -> Stock:
         """Create a new stock"""
         stock_model = StockModel(
@@ -30,15 +30,13 @@ class StockRepository(IStockRepository):
         await self._session.commit()
         await self._session.refresh(stock_model)
         return self._to_entity(stock_model)
-    
+
     async def get_by_id(self, stock_id: int) -> Optional[Stock]:
         """Get stock by ID"""
-        result = await self._session.execute(
-            select(StockModel).where(StockModel.id == stock_id)
-        )
+        result = await self._session.execute(select(StockModel).where(StockModel.id == stock_id))
         stock_model = result.scalar_one_or_none()
         return self._to_entity(stock_model) if stock_model else None
-    
+
     async def get_by_symbol(
         self,
         symbol: Symbol,
@@ -48,11 +46,11 @@ class StockRepository(IStockRepository):
         query = select(StockModel).where(StockModel.symbol == symbol.value)
         if exchange:
             query = query.where(StockModel.exchange == exchange)
-        
+
         result = await self._session.execute(query)
         stock_model = result.scalar_one_or_none()
         return self._to_entity(stock_model) if stock_model else None
-    
+
     async def search(self, query: str, limit: int = 10) -> List[Stock]:
         """Search stocks by name or symbol"""
         search_term = f"%{query}%"
@@ -68,23 +66,21 @@ class StockRepository(IStockRepository):
         )
         stock_models = result.scalars().all()
         return [self._to_entity(model) for model in stock_models]
-    
+
     async def update(self, stock: Stock) -> Stock:
         """Update stock"""
-        result = await self._session.execute(
-            select(StockModel).where(StockModel.id == stock.id)
-        )
+        result = await self._session.execute(select(StockModel).where(StockModel.id == stock.id))
         stock_model = result.scalar_one()
-        
+
         stock_model.name = stock.name
         stock_model.exchange = stock.exchange
         stock_model.sector = stock.sector
         stock_model.industry = stock.industry
-        
+
         await self._session.commit()
         await self._session.refresh(stock_model)
         return self._to_entity(stock_model)
-    
+
     async def add_price(self, price: StockPrice) -> StockPrice:
         """Add stock price data"""
         price_model = StockPriceModel(
@@ -101,7 +97,7 @@ class StockRepository(IStockRepository):
         await self._session.commit()
         await self._session.refresh(price_model)
         return self._price_to_entity(price_model)
-    
+
     async def get_latest_price(self, stock_id: int) -> Optional[StockPrice]:
         """Get latest price for stock"""
         result = await self._session.execute(
@@ -112,7 +108,7 @@ class StockRepository(IStockRepository):
         )
         price_model = result.scalar_one_or_none()
         return self._price_to_entity(price_model) if price_model else None
-    
+
     async def get_prices_in_range(
         self,
         stock_id: int,
@@ -130,7 +126,7 @@ class StockRepository(IStockRepository):
         )
         price_models = result.scalars().all()
         return [self._price_to_entity(model) for model in price_models]
-    
+
     async def get_prices_by_timestamp(
         self,
         stock_id: int,
@@ -149,13 +145,13 @@ class StockRepository(IStockRepository):
         )
         price_models = result.scalars().all()
         return [self._price_to_entity(model) for model in price_models]
-    
+
     @staticmethod
     def _to_entity(stock_model: Optional[StockModel]) -> Optional[Stock]:
         """Convert model to entity"""
         if not stock_model:
             return None
-        
+
         return Stock(
             id=stock_model.id,
             symbol=stock_model.symbol,
@@ -165,13 +161,13 @@ class StockRepository(IStockRepository):
             industry=stock_model.industry,
             created_at=stock_model.created_at,
         )
-    
+
     @staticmethod
     def _price_to_entity(price_model: Optional[StockPriceModel]) -> Optional[StockPrice]:
         """Convert price model to entity"""
         if not price_model:
             return None
-        
+
         return StockPrice(
             stock_id=price_model.stock_id,
             price=Decimal(str(price_model.price)),
@@ -182,4 +178,3 @@ class StockRepository(IStockRepository):
             low_price=Decimal(str(price_model.low_price)) if price_model.low_price else None,
             close_price=Decimal(str(price_model.close_price)) if price_model.close_price else None,
         )
-

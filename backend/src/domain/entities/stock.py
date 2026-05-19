@@ -6,7 +6,7 @@ from decimal import Decimal
 
 class Stock:
     """Stock domain entity"""
-    
+
     def __init__(
         self,
         id: Optional[int],
@@ -24,19 +24,19 @@ class Stock:
         self.sector = sector
         self.industry = industry
         self.created_at = created_at or datetime.utcnow()
-    
+
     def __eq__(self, other):
         if not isinstance(other, Stock):
             return False
         return self.symbol == other.symbol and self.exchange == other.exchange
-    
+
     def __hash__(self):
         return hash((self.symbol, self.exchange))
 
 
 class StockPrice:
     """Stock price value object"""
-    
+
     def __init__(
         self,
         stock_id: int,
@@ -56,10 +56,9 @@ class StockPrice:
         self.high_price = high_price
         self.low_price = low_price
         self.close_price = close_price
-    
+
     def calculate_change_percent(self, previous_price: Decimal) -> Decimal:
         """Calculate price change percentage"""
         if previous_price == 0:
             return Decimal("0")
         return ((self.price - previous_price) / previous_price) * 100
-

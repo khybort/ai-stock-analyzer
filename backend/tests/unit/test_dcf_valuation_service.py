@@ -5,8 +5,7 @@ from src.domain.entities.financials import FinancialStatement, Financials, DCFRe
 
 def _make_financials(fcfs: list) -> Financials:
     statements = [
-        FinancialStatement(year=2023 - i, free_cash_flow=fcf)
-        for i, fcf in enumerate(fcfs)
+        FinancialStatement(year=2023 - i, free_cash_flow=fcf) for i, fcf in enumerate(fcfs)
     ]
     return Financials(symbol="AAPL", statements=statements)
 

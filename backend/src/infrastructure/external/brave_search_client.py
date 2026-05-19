@@ -97,23 +97,25 @@ class BraveSearchClient:
             return []
 
         now = datetime.now(timezone.utc)
-        results = (payload.get("results") or [])
+        results = payload.get("results") or []
         articles = []
         for item in results[:count]:
             url = item.get("url") or ""
             if not url:
                 continue
-            articles.append({
-                "external_id": _hash_url(url),
-                "title": item.get("title") or "",
-                "url": url,
-                "source": (item.get("meta_url") or {}).get("hostname") or _host_of(url),
-                "published_at": self._parse_age(item.get("age") or item.get("page_age"), now),
-                "summary": item.get("description"),
-                "sentiment_score": None,
-                "relevance_score": None,
-                "raw_provider": self.provider_name,
-            })
+            articles.append(
+                {
+                    "external_id": _hash_url(url),
+                    "title": item.get("title") or "",
+                    "url": url,
+                    "source": (item.get("meta_url") or {}).get("hostname") or _host_of(url),
+                    "published_at": self._parse_age(item.get("age") or item.get("page_age"), now),
+                    "summary": item.get("description"),
+                    "sentiment_score": None,
+                    "relevance_score": None,
+                    "raw_provider": self.provider_name,
+                }
+            )
         return articles
 
     async def search_web(self, query: str, count: int = 10) -> List[Dict[str, Any]]:
@@ -145,17 +147,19 @@ class BraveSearchClient:
             url = item.get("url") or ""
             if not url:
                 continue
-            articles.append({
-                "external_id": _hash_url(url),
-                "title": item.get("title") or "",
-                "url": url,
-                "source": (item.get("meta_url") or {}).get("hostname") or _host_of(url),
-                "published_at": self._parse_age(item.get("age") or item.get("page_age"), now),
-                "summary": item.get("description"),
-                "sentiment_score": None,
-                "relevance_score": None,
-                "raw_provider": self.provider_name,
-            })
+            articles.append(
+                {
+                    "external_id": _hash_url(url),
+                    "title": item.get("title") or "",
+                    "url": url,
+                    "source": (item.get("meta_url") or {}).get("hostname") or _host_of(url),
+                    "published_at": self._parse_age(item.get("age") or item.get("page_age"), now),
+                    "summary": item.get("description"),
+                    "sentiment_score": None,
+                    "relevance_score": None,
+                    "raw_provider": self.provider_name,
+                }
+            )
         return articles
 
 

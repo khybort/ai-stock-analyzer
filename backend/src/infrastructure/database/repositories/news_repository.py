@@ -27,8 +27,12 @@ class NewsRepository:
             published_at=model.published_at,
             summary=model.summary,
             sentiment=NewsSentiment(model.sentiment),
-            sentiment_score=Decimal(str(model.sentiment_score)) if model.sentiment_score is not None else None,
-            relevance_score=Decimal(str(model.relevance_score)) if model.relevance_score is not None else None,
+            sentiment_score=Decimal(str(model.sentiment_score))
+            if model.sentiment_score is not None
+            else None,
+            relevance_score=Decimal(str(model.relevance_score))
+            if model.relevance_score is not None
+            else None,
             raw_provider=model.raw_provider,
             fetched_at=model.fetched_at,
         )

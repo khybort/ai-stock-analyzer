@@ -10,6 +10,7 @@ from strawberry.scalars import JSON
 
 class WidgetTypeEnum(str, Enum):
     """Widget type enum"""
+
     STOCK_PRICE = "stock_price"
     ANALYSIS_SUMMARY = "analysis_summary"
     RECOMMENDATIONS = "recommendations"
@@ -23,6 +24,7 @@ WidgetTypeEnum = strawberry.enum(WidgetTypeEnum)
 @strawberry.type
 class WidgetType:
     """Widget GraphQL type"""
+
     id: int
     user_id: int
     widget_type: WidgetTypeEnum
@@ -34,4 +36,3 @@ class WidgetType:
     height: int
     created_at: datetime
     updated_at: Optional[datetime] = None
-

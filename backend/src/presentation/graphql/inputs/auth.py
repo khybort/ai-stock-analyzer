@@ -7,6 +7,7 @@ import strawberry
 @strawberry.input
 class RegisterInput:
     """Register input"""
+
     email: str
     password: str
     confirm_password: str
@@ -15,6 +16,7 @@ class RegisterInput:
 @strawberry.input
 class LoginInput:
     """Login input"""
+
     email: str
     password: str
 
@@ -22,5 +24,5 @@ class LoginInput:
 @strawberry.input
 class RefreshTokenInput:
     """Refresh token input"""
-    refresh_token: str
 
+    refresh_token: str

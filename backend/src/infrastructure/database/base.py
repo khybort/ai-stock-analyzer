@@ -11,7 +11,12 @@ from src.config import settings
 # "Future attached to a different loop" class of bugs and prevents
 # connection leaks when workers cycle. Detected via env var so FastAPI
 # (which has a stable loop) can keep the pooled engine.
-_USE_NULLPOOL = os.environ.get("SERVICE_TYPE", "").lower() in {"celery-worker", "celery-beat", "worker", "beat"}
+_USE_NULLPOOL = os.environ.get("SERVICE_TYPE", "").lower() in {
+    "celery-worker",
+    "celery-beat",
+    "worker",
+    "beat",
+}
 
 # Neon's pooled endpoint runs PgBouncer in transaction mode, which is
 # incompatible with asyncpg's prepared-statement cache (statements live on
@@ -55,4 +60,3 @@ async def get_db() -> AsyncSession:
             yield session
         finally:
             await session.close()
-

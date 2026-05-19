@@ -6,6 +6,7 @@ from enum import Enum
 
 class LLMProvider(str, Enum):
     """LLM provider types"""
+
     ANTHROPIC = "anthropic"
     OPENAI = "openai"
     GEMINI = "gemini"
@@ -13,7 +14,7 @@ class LLMProvider(str, Enum):
 
 class UserAPIKey:
     """User API key domain entity"""
-    
+
     def __init__(
         self,
         id: Optional[int],
@@ -33,19 +34,18 @@ class UserAPIKey:
         self.model_name = model_name
         self.created_at = created_at or datetime.utcnow()
         self.updated_at = updated_at or datetime.utcnow()
-    
+
     def deactivate(self) -> None:
         """Deactivate API key"""
         self.is_active = False
         self.updated_at = datetime.utcnow()
-    
+
     def activate(self) -> None:
         """Activate API key"""
         self.is_active = True
         self.updated_at = datetime.utcnow()
-    
+
     def update_key(self, new_key: str) -> None:
         """Update API key"""
         self.api_key = new_key
         self.updated_at = datetime.utcnow()
-

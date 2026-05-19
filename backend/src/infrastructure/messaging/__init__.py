@@ -1,2 +1,1 @@
 """Message queue infrastructure"""
-

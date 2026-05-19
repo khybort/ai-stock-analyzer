@@ -34,7 +34,7 @@ class LLMClient:
             self._anthropic_client = Anthropic(api_key=key)
         else:
             raise ValueError(f"Unsupported LLM provider: {self.provider}")
-    
+
     async def analyze_stock(
         self,
         symbol: str,
@@ -50,8 +50,10 @@ class LLMClient:
         if self.provider == "openai":
             return await self._analyze_with_openai(system_prompt, user_prompt, operation=operation)
         else:
-            return await self._analyze_with_anthropic(system_prompt, user_prompt, operation=operation)
-    
+            return await self._analyze_with_anthropic(
+                system_prompt, user_prompt, operation=operation
+            )
+
     async def _analyze_with_openai(
         self,
         system_prompt: str,
@@ -76,8 +78,11 @@ class LLMClient:
                         "input_tokens": getattr(usage, "prompt_tokens", 0) or 0,
                         "output_tokens": getattr(usage, "completion_tokens", 0) or 0,
                         "cache_read_input_tokens": (
-                            (getattr(usage, "prompt_tokens_details", None) or {}).get("cached_tokens", 0)
-                            if hasattr(usage, "prompt_tokens_details") else 0
+                            (getattr(usage, "prompt_tokens_details", None) or {}).get(
+                                "cached_tokens", 0
+                            )
+                            if hasattr(usage, "prompt_tokens_details")
+                            else 0
                         ),
                     }
 
@@ -85,7 +90,7 @@ class LLMClient:
             return LLMClient._parse_response(content)
         except Exception as e:
             raise Exception(f"OpenAI API error: {str(e)}")
-    
+
     async def _analyze_with_anthropic(
         self,
         system_prompt: str,
@@ -119,8 +124,12 @@ class LLMClient:
                     ctx["usage"] = {
                         "input_tokens": getattr(usage, "input_tokens", 0) or 0,
                         "output_tokens": getattr(usage, "output_tokens", 0) or 0,
-                        "cache_creation_input_tokens": getattr(usage, "cache_creation_input_tokens", 0) or 0,
-                        "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
+                        "cache_creation_input_tokens": getattr(
+                            usage, "cache_creation_input_tokens", 0
+                        )
+                        or 0,
+                        "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0)
+                        or 0,
                     }
 
             # Collect text from all content blocks (web_search produces extra blocks).
@@ -128,8 +137,10 @@ class LLMClient:
             for block in message.content:
                 if getattr(block, "type", None) == "text":
                     text_parts.append(block.text)
-            content = "\n".join(text_parts) if text_parts else (
-                message.content[0].text if message.content else ""
+            content = (
+                "\n".join(text_parts)
+                if text_parts
+                else (message.content[0].text if message.content else "")
             )
 
             return LLMClient._parse_response(content)
@@ -191,8 +202,10 @@ Return JSON exactly in this shape:
                 operation="news_sentiment",
             )
         # OpenAI / others — web_search not supported, fall back to text-only.
-        return await self._analyze_with_openai(system_prompt, user_prompt, operation="news_sentiment")
-    
+        return await self._analyze_with_openai(
+            system_prompt, user_prompt, operation="news_sentiment"
+        )
+
     def _get_system_prompt(self, analysis_type: str) -> str:
         """Get system prompt based on analysis type"""
         prompts = {
@@ -221,7 +234,7 @@ Return JSON exactly in this shape:
             ),
         }
         return prompts.get(analysis_type, prompts["comprehensive"])
-    
+
     def _get_default_prompt(
         self,
         analysis_type: str,
@@ -231,29 +244,29 @@ Return JSON exactly in this shape:
         """Get optimized default user prompt with more context"""
         # Build comprehensive stock data string
         data_parts = []
-        
-        if stock_data.get('price'):
+
+        if stock_data.get("price"):
             data_parts.append(f"Current Price: ${stock_data['price']:.2f}")
-        if stock_data.get('volume'):
+        if stock_data.get("volume"):
             data_parts.append(f"Volume: {stock_data['volume']:,}")
-        if stock_data.get('sector'):
+        if stock_data.get("sector"):
             data_parts.append(f"Sector: {stock_data['sector']}")
-        if stock_data.get('industry'):
+        if stock_data.get("industry"):
             data_parts.append(f"Industry: {stock_data['industry']}")
-        if stock_data.get('market_cap'):
+        if stock_data.get("market_cap"):
             data_parts.append(f"Market Cap: ${stock_data['market_cap']:,}")
-        if stock_data.get('pe_ratio'):
+        if stock_data.get("pe_ratio"):
             data_parts.append(f"P/E Ratio: {stock_data['pe_ratio']:.2f}")
-        if stock_data.get('historical_prices'):
-            prices = stock_data['historical_prices']
+        if stock_data.get("historical_prices"):
+            prices = stock_data["historical_prices"]
             if len(prices) > 0:
                 price_change = ((prices[-1] - prices[0]) / prices[0] * 100) if prices[0] > 0 else 0
                 data_parts.append(f"30-day Price Change: {price_change:.2f}%")
-        if stock_data.get('price_change_30d'):
+        if stock_data.get("price_change_30d"):
             data_parts.append(f"30-day Price Change: {stock_data['price_change_30d']:.2f}%")
-        
+
         data_string = "\n".join(data_parts) if data_parts else "Limited data available"
-        
+
         return f"""
 Analyze the stock {symbol} ({stock_data.get('name', symbol)}) with the following data:
 
@@ -269,7 +282,7 @@ Please provide a detailed {analysis_type} analysis in JSON format with the follo
 
 Ensure all fields are included and the response is valid JSON.
 """
-    
+
     @staticmethod
     def _parse_response(content: str) -> Dict[str, Any]:
         """
@@ -281,24 +294,24 @@ Ensure all fields are included and the response is valid JSON.
         """
         import json
         import re
-        
+
         # Strategy 1: Direct JSON parsing
         try:
             return json.loads(content)
         except json.JSONDecodeError:
             pass
-        
+
         # Strategy 2: Extract JSON from markdown code blocks
-        json_block_pattern = r'```(?:json)?\s*(\{.*?\})\s*```'
+        json_block_pattern = r"```(?:json)?\s*(\{.*?\})\s*```"
         matches = re.findall(json_block_pattern, content, re.DOTALL)
         if matches:
             try:
                 return json.loads(matches[0])
             except json.JSONDecodeError:
                 pass
-        
+
         # Strategy 3: Find JSON object in text
-        json_object_pattern = r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}'
+        json_object_pattern = r"\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}"
         matches = re.findall(json_object_pattern, content, re.DOTALL)
         for match in matches:
             try:
@@ -307,34 +320,35 @@ Ensure all fields are included and the response is valid JSON.
                     return parsed
             except json.JSONDecodeError:
                 continue
-        
+
         # Strategy 4: Structured text parsing
         result = {
             "analysis": content,
             "format": "text",
         }
-        
+
         # Try to extract key information from text
-        sentiment_pattern = r'sentiment[:\s]+(very_positive|positive|neutral|negative|very_negative)'
-        trend_pattern = r'trend[:\s]+(strong_uptrend|uptrend|neutral|downtrend|strong_downtrend)'
-        risk_pattern = r'risk[:\s]+(low|medium|high|very_high)'
-        recommendation_pattern = r'recommendation[:\s]+(strong_buy|buy|hold|sell|strong_sell)'
-        
+        sentiment_pattern = (
+            r"sentiment[:\s]+(very_positive|positive|neutral|negative|very_negative)"
+        )
+        trend_pattern = r"trend[:\s]+(strong_uptrend|uptrend|neutral|downtrend|strong_downtrend)"
+        risk_pattern = r"risk[:\s]+(low|medium|high|very_high)"
+        recommendation_pattern = r"recommendation[:\s]+(strong_buy|buy|hold|sell|strong_sell)"
+
         sentiment_match = re.search(sentiment_pattern, content, re.IGNORECASE)
         if sentiment_match:
             result["sentiment"] = sentiment_match.group(1).lower()
-        
+
         trend_match = re.search(trend_pattern, content, re.IGNORECASE)
         if trend_match:
             result["trend"] = trend_match.group(1).lower()
-        
+
         risk_match = re.search(risk_pattern, content, re.IGNORECASE)
         if risk_match:
             result["risk_level"] = risk_match.group(1).lower()
-        
+
         rec_match = re.search(recommendation_pattern, content, re.IGNORECASE)
         if rec_match:
             result["recommendation"] = rec_match.group(1).lower()
-        
-        return result
 
+        return result

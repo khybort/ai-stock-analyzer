@@ -7,7 +7,9 @@ from src.infrastructure.database.repositories.schedule_repository import Schedul
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
-from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
+from src.infrastructure.database.repositories.recommendation_repository import (
+    RecommendationRepository,
+)
 from src.infrastructure.database.repositories.user_api_key_repository import UserAPIKeyRepository
 from src.domain.entities.schedule import ScheduleStatus, ScheduleFrequency
 from src.domain.entities.analysis import AnalysisType
@@ -69,6 +71,7 @@ def run_async(coro):
 # USER-FOCUSED AUTOMATION: Auto-analyze when user views stock
 # ============================================================================
 
+
 @celery_app.task(name="auto_analyze_stock", bind=True, max_retries=3, default_retry_delay=60)
 def auto_analyze_stock(self, stock_id: int, user_id: int, symbol: str):
     """
@@ -77,31 +80,33 @@ def auto_analyze_stock(self, stock_id: int, user_id: int, symbol: str):
     Enhanced with better error handling and retry logic.
     """
     logger.info(f"Auto-analyzing stock {symbol} (ID: {stock_id}) for user {user_id}")
-    
+
     async def _auto_analyze():
         async with AsyncSessionLocal() as session:
             try:
                 analysis_repo = AnalysisRepository(session)
                 stock_repo = StockRepository(session)
                 api_key_repo = UserAPIKeyRepository(session)
-                
+
                 # Check if user already has an analysis for this stock
                 user_analyses = await analysis_repo.get_by_user_id(user_id, limit=100, offset=0)
                 existing = [a for a in user_analyses if a.stock_id == stock_id]
-                
+
                 if existing:
-                    logger.info(f"User {user_id} already has {len(existing)} analyses for stock {stock_id}")
+                    logger.info(
+                        f"User {user_id} already has {len(existing)} analyses for stock {stock_id}"
+                    )
                     return {"status": "skipped", "reason": "existing_analysis"}
-                
+
                 # Get stock data
                 stock = await stock_repo.get_by_id(stock_id)
                 if not stock:
                     logger.warning(f"Stock {stock_id} not found for user {user_id}")
                     return {"status": "error", "reason": "stock_not_found"}
-                
+
                 # Find all available providers for this user
                 available_providers = []
-                
+
                 # Check for user-configured API keys
                 for p in [LLMProvider.ANTHROPIC, LLMProvider.OPENAI, LLMProvider.GEMINI]:
                     try:
@@ -122,38 +127,49 @@ def auto_analyze_stock(self, stock_id: int, user_id: int, symbol: str):
                     LLMProvider.GEMINI: 3,
                 }
                 available_providers.sort(key=lambda x: provider_priority.get(x[0], 99))
-                
+
                 # Get user risk profile for better analysis
-                from src.infrastructure.database.repositories.risk_profile_repository import RiskProfileRepository
+                from src.infrastructure.database.repositories.risk_profile_repository import (
+                    RiskProfileRepository,
+                )
+
                 risk_repo = RiskProfileRepository(session)
                 risk_profile = await risk_repo.get_by_user_id(user_id)
-                
+
                 # Create analyses for all available providers (max 2 for efficiency)
                 from src.domain.entities.analysis import Analysis, AnalysisStatus
-                
+
                 created_analyses = []
-                for provider_data in available_providers[:2]:  # Max 2 providers for better performance
+                for provider_data in available_providers[
+                    :2
+                ]:  # Max 2 providers for better performance
                     try:
                         if len(provider_data) == 3:
                             provider, api_key, model_name = provider_data
                         else:
                             provider, api_key = provider_data
                             model_name = None
-                        
+
                         # Enhanced prompt with risk profile if available
                         base_prompt = f"Comprehensive analysis for {symbol} using {provider.value}"
                         if risk_profile:
                             profile_parts = []
                             if risk_profile.risk_tolerance:
-                                profile_parts.append(f"User's risk tolerance: {risk_profile.risk_tolerance.value}")
+                                profile_parts.append(
+                                    f"User's risk tolerance: {risk_profile.risk_tolerance.value}"
+                                )
                             if risk_profile.preferred_sectors:
-                                profile_parts.append(f"Preferred sectors: {risk_profile.preferred_sectors}")
+                                profile_parts.append(
+                                    f"Preferred sectors: {risk_profile.preferred_sectors}"
+                                )
                             if risk_profile.max_loss_tolerance:
-                                profile_parts.append(f"Max loss tolerance: {risk_profile.max_loss_tolerance}%")
-                            
+                                profile_parts.append(
+                                    f"Max loss tolerance: {risk_profile.max_loss_tolerance}%"
+                                )
+
                             if profile_parts:
                                 base_prompt += "\n\nUSER CONTEXT:\n" + "\n".join(profile_parts)
-                        
+
                         analysis = Analysis(
                             id=None,
                             stock_id=stock_id,
@@ -165,13 +181,13 @@ def auto_analyze_stock(self, stock_id: int, user_id: int, symbol: str):
                             prompt=base_prompt,
                             created_at=datetime.utcnow(),
                         )
-                        
+
                         created = await analysis_repo.create(analysis)
                         created_analyses.append((created, provider, api_key, model_name))
                     except Exception as e:
                         logger.error(f"Error creating analysis with {provider_data[0]}: {e}")
                         continue
-                
+
                 # Queue processing for each provider
                 for analysis, provider, api_key, model_name in created_analyses:
                     try:
@@ -183,23 +199,25 @@ def auto_analyze_stock(self, stock_id: int, user_id: int, symbol: str):
                             provider=provider.value,
                             api_key=api_key,
                             model_name=model_name,
-                            prompt=f"Comprehensive analysis for {symbol}"
+                            prompt=f"Comprehensive analysis for {symbol}",
                         )
                     except Exception as e:
                         logger.error(f"Error queueing analysis {analysis.id}: {e}")
-                
-                logger.info(f"Created {len(created_analyses)} analyses for user {user_id}, stock {symbol}")
-                
+
+                logger.info(
+                    f"Created {len(created_analyses)} analyses for user {user_id}, stock {symbol}"
+                )
+
                 return {
                     "status": "success",
                     "analyses_created": len(created_analyses),
                     "providers": [p.value for p, _, _ in available_providers[:3]],
-                    "created_at": datetime.utcnow().isoformat()
+                    "created_at": datetime.utcnow().isoformat(),
                 }
             except Exception as e:
                 logger.error(f"Error in _auto_analyze for {symbol}: {e}", exc_info=True)
                 raise
-    
+
     try:
         return run_async(_auto_analyze())
     except Exception as e:
@@ -214,35 +232,38 @@ def auto_analyze_stock(self, stock_id: int, user_id: int, symbol: str):
 # MULTI-PROVIDER ANALYSIS: Process with specific LLM provider
 # ============================================================================
 
-@celery_app.task(name="process_analysis_with_provider", bind=True, max_retries=3, default_retry_delay=120)
+
+@celery_app.task(
+    name="process_analysis_with_provider", bind=True, max_retries=3, default_retry_delay=120
+)
 def process_analysis_with_provider(
-    self, 
-    analysis_id: int, 
-    stock_id: int, 
-    user_id: int, 
+    self,
+    analysis_id: int,
+    stock_id: int,
+    user_id: int,
     analysis_type: str,
     provider: str,
     api_key: str = None,
     model_name: str = None,
-    prompt: str = None
+    prompt: str = None,
 ):
     """Process analysis with a specific LLM provider - Enhanced with better error handling"""
     logger.info(f"Processing analysis {analysis_id} with provider {provider} for stock {stock_id}")
-    
+
     async def _process():
         async with AsyncSessionLocal() as session:
             try:
                 from src.infrastructure.external.llm_factory import LLMFactory
                 from src.domain.entities.analysis import AnalysisStatus
-                
+
                 analysis_repo = AnalysisRepository(session)
                 stock_repo = StockRepository(session)
-                
+
                 # Get analysis
                 analysis = await analysis_repo.get_by_id(analysis_id)
                 if not analysis:
                     raise ValueError(f"Analysis {analysis_id} not found")
-                
+
                 # Skip if already completed or failed
                 if analysis.status == AnalysisStatus.COMPLETED:
                     logger.info(f"Analysis {analysis_id} already completed")
@@ -250,67 +271,92 @@ def process_analysis_with_provider(
                 if analysis.status == AnalysisStatus.FAILED and self.request.retries >= 2:
                     logger.warning(f"Analysis {analysis_id} already failed, skipping retry")
                     return {"status": "failed", "reason": "max_retries_reached"}
-                
+
                 # Update status
                 analysis.mark_in_progress()
                 await analysis_repo.update(analysis)
-                
+
                 # Get stock
                 stock = await stock_repo.get_by_id(stock_id)
                 if not stock:
                     raise ValueError(f"Stock {stock_id} not found")
-                
+
                 # Get price data with fallback
                 price_data = await stock_repo.get_latest_price(stock_id)
                 if not price_data:
                     # Fetch fresh price data
                     from src.infrastructure.external.stock_data_factory import get_stock_data_client
+
                     yahoo_client = get_stock_data_client()
                     fresh_price = await yahoo_client.get_current_price(stock.symbol)
                     if fresh_price:
                         price_entity = yahoo_client.to_stock_price_entity(stock.id, fresh_price)
                         await stock_repo.add_price(price_entity)
                         price_data = price_entity
-                
+
                 # Get additional stock info for richer analysis
                 from src.infrastructure.external.stock_data_factory import get_stock_data_client
+
                 yahoo_client = get_stock_data_client()
                 stock_info = await yahoo_client.get_stock_info(stock.symbol)
-                
+
                 stock_data = {
                     "symbol": stock.symbol,
                     "name": stock.name,
                     "price": float(price_data.price) if price_data else 0,
                     "volume": price_data.volume if price_data else 0,
                     "sector": stock.sector or (stock_info.get("sector") if stock_info else None),
-                    "industry": stock.industry or (stock_info.get("industry") if stock_info else None),
+                    "industry": stock.industry
+                    or (stock_info.get("industry") if stock_info else None),
                     "market_cap": stock_info.get("market_cap") if stock_info else None,
                     "pe_ratio": stock_info.get("pe_ratio") if stock_info else None,
                     "dividend_yield": stock_info.get("dividend_yield") if stock_info else None,
                 }
-                
+
                 # Analyze with specified provider
                 provider_enum = LLMProvider(provider)
-                
+
                 # Get model_name from API key if not provided
                 if not model_name and provider == "gemini":
                     api_key_repo = UserAPIKeyRepository(session)
                     key = await api_key_repo.get_by_user_and_provider(user_id, LLMProvider.GEMINI)
                     if key and key.model_name:
                         model_name = key.model_name
-                
+
                 # Get historical data for better analysis (extended to 6 months for better context)
                 historical = await yahoo_client.get_historical_data(stock.symbol, "6mo", "1d")
                 if historical:
-                    stock_data["historical_prices"] = [h["close"] for h in historical[-60:]]  # Last 60 days for better trend analysis
-                    stock_data["price_change_30d"] = ((historical[-1]["close"] - historical[-30]["close"]) / historical[-30]["close"] * 100) if len(historical) >= 30 else 0
-                    stock_data["price_change_90d"] = ((historical[-1]["close"] - historical[-90]["close"]) / historical[-90]["close"] * 100) if len(historical) >= 90 else 0
-                    
+                    stock_data["historical_prices"] = [
+                        h["close"] for h in historical[-60:]
+                    ]  # Last 60 days for better trend analysis
+                    stock_data["price_change_30d"] = (
+                        (
+                            (historical[-1]["close"] - historical[-30]["close"])
+                            / historical[-30]["close"]
+                            * 100
+                        )
+                        if len(historical) >= 30
+                        else 0
+                    )
+                    stock_data["price_change_90d"] = (
+                        (
+                            (historical[-1]["close"] - historical[-90]["close"])
+                            / historical[-90]["close"]
+                            * 100
+                        )
+                        if len(historical) >= 90
+                        else 0
+                    )
+
                     # Add volume data
                     if len(historical) > 0:
-                        stock_data["avg_volume_30d"] = sum(h.get("volume", 0) for h in historical[-30:]) / min(30, len(historical))
-                        stock_data["recent_volume"] = historical[-1].get("volume", 0) if historical else 0
-                
+                        stock_data["avg_volume_30d"] = sum(
+                            h.get("volume", 0) for h in historical[-30:]
+                        ) / min(30, len(historical))
+                        stock_data["recent_volume"] = (
+                            historical[-1].get("volume", 0) if historical else 0
+                        )
+
                 result = await LLMFactory.analyze_with_provider(
                     provider=provider_enum,
                     symbol=stock.symbol,
@@ -320,11 +366,12 @@ def process_analysis_with_provider(
                     model_name=model_name,
                     prompt=prompt or analysis.prompt,
                 )
-                
+
                 # Complete the analysis
                 from decimal import Decimal
+
                 confidence = Decimal("0.75")
-                
+
                 if result:
                     result["provider"] = provider
                     result["analysis_type"] = analysis_type
@@ -337,44 +384,45 @@ def process_analysis_with_provider(
                     analysis.complete(result, confidence)
                 else:
                     analysis.fail("No result from LLM")
-                
+
                 await analysis_repo.update(analysis)
-                
+
                 # Generate recommendation if successful
                 if analysis.status == AnalysisStatus.COMPLETED:
                     try:
                         from src.infrastructure.scheduler.tasks import generate_recommendation
+
                         generate_recommendation.delay(
                             analysis_id=analysis_id,
                             stock_id=stock_id,
                             user_id=user_id,
-                            analysis_result=result
+                            analysis_result=result,
                         )
                     except Exception as e:
                         logger.warning(f"Failed to queue recommendation generation: {e}")
-                
+
                 kafka_producer.publish_analysis_completed(
                     analysis_id=analysis_id,
                     stock_id=stock_id,
                     user_id=user_id,
                     result=result,
                 )
-                
+
                 return {
                     "status": "success",
                     "analysis_id": analysis_id,
                     "provider": provider,
-                    "completed_at": datetime.utcnow().isoformat()
+                    "completed_at": datetime.utcnow().isoformat(),
                 }
             except Exception as e:
                 logger.error(f"Error in _process for analysis {analysis_id}: {e}", exc_info=True)
                 raise
-    
+
     try:
         return run_async(_process())
     except Exception as e:
         logger.error(f"Error processing analysis {analysis_id} with {provider}: {e}")
-        
+
         # Mark analysis as failed
         async def _mark_failed():
             async with AsyncSessionLocal() as session:
@@ -383,12 +431,12 @@ def process_analysis_with_provider(
                 if analysis:
                     analysis.fail(str(e))
                     await analysis_repo.update(analysis)
-        
+
         try:
             run_async(_mark_failed())
         except:
             pass
-        
+
         return {"status": "error", "error": str(e), "provider": provider}
 
 
@@ -396,26 +444,27 @@ def process_analysis_with_provider(
 # USER-FOCUSED AUTOMATION: User onboarding
 # ============================================================================
 
+
 @celery_app.task(name="user_onboarding")
 def user_onboarding(user_id: int):
     """Run when a new user registers"""
     logger.info(f"Running onboarding for user {user_id}")
-    
+
     async def _onboard():
         async with AsyncSessionLocal() as session:
             analysis_repo = AnalysisRepository(session)
             user_analyses = await analysis_repo.get_by_user_id(user_id, limit=1, offset=0)
-            
+
             if user_analyses:
                 return {"status": "skipped", "reason": "user_has_data"}
-            
+
             logger.info(f"User {user_id} onboarding complete")
             return {
                 "status": "success",
                 "message": "Onboarding complete, auto-analysis will trigger on first stock view",
-                "onboarded_at": datetime.utcnow().isoformat()
+                "onboarded_at": datetime.utcnow().isoformat(),
             }
-    
+
     try:
         return run_async(_onboard())
     except Exception as e:
@@ -427,26 +476,27 @@ def user_onboarding(user_id: int):
 # USER-FOCUSED AUTOMATION: Generate recommendation
 # ============================================================================
 
+
 @celery_app.task(name="generate_recommendation")
 def generate_recommendation(analysis_id: int, stock_id: int, user_id: int, analysis_result: dict):
     """Generate recommendation after analysis completes - Enhanced with RecommendationEngine"""
     logger.info(f"Generating recommendation for analysis {analysis_id}")
-    
+
     async def _generate():
         async with AsyncSessionLocal() as session:
             from src.domain.services.recommendation_service import RecommendationService
             from src.infrastructure.services.recommendation_engine import RecommendationEngine
-            
+
             analysis_repo = AnalysisRepository(session)
             recommendation_repo = RecommendationRepository(session)
             stock_repo = StockRepository(session)
-            
+
             # Get the completed analysis
             analysis = await analysis_repo.get_by_id(analysis_id)
             if not analysis or not analysis.is_completed():
                 logger.warning(f"Analysis {analysis_id} not completed, skipping recommendation")
                 return {"status": "skipped", "reason": "analysis_not_completed"}
-            
+
             # Use RecommendationEngine for intelligent recommendation generation
             recommendation_service = RecommendationService()
             engine = RecommendationEngine(
@@ -454,12 +504,14 @@ def generate_recommendation(analysis_id: int, stock_id: int, user_id: int, analy
                 stock_repository=stock_repo,
                 recommendation_service=recommendation_service,
             )
-            
+
             # Generate recommendation with user context
             recommendation = await engine.generate_from_analysis(analysis, user_id=user_id)
-            
+
             if recommendation:
-                logger.info(f"Created recommendation {recommendation.id}: {recommendation.recommendation_type.value}")
+                logger.info(
+                    f"Created recommendation {recommendation.id}: {recommendation.recommendation_type.value}"
+                )
                 return {
                     "status": "success",
                     "recommendation_id": recommendation.id,
@@ -470,7 +522,7 @@ def generate_recommendation(analysis_id: int, stock_id: int, user_id: int, analy
             else:
                 logger.warning(f"Failed to generate recommendation for analysis {analysis_id}")
                 return {"status": "failed", "reason": "engine_returned_none"}
-    
+
     try:
         return run_async(_generate())
     except Exception as e:
@@ -482,23 +534,24 @@ def generate_recommendation(analysis_id: int, stock_id: int, user_id: int, analy
 # SCHEDULED TASKS
 # ============================================================================
 
+
 @celery_app.task(name="execute_scheduled_analysis")
 def execute_scheduled_analysis(schedule_id: int, stock_id: int, user_id: int, analysis_type: str):
     """Execute scheduled analysis"""
     logger.info(f"Executing scheduled analysis {schedule_id}")
-    
+
     async def _execute():
         async with AsyncSessionLocal() as session:
             from src.domain.entities.analysis import Analysis, AnalysisStatus, AnalysisType as AT
-            
+
             analysis_repo = AnalysisRepository(session)
             schedule_repo = ScheduleRepository(session)
             api_key_repo = UserAPIKeyRepository(session)
-            
+
             schedule = await schedule_repo.get_by_id(schedule_id)
             if not schedule:
                 raise ValueError(f"Schedule {schedule_id} not found")
-            
+
             # Find available providers
             available_providers = []
             for p in [LLMProvider.ANTHROPIC, LLMProvider.OPENAI, LLMProvider.GEMINI]:
@@ -508,7 +561,7 @@ def execute_scheduled_analysis(schedule_id: int, stock_id: int, user_id: int, an
             # System Anthropic fallback if user has no key
             if not any(p == LLMProvider.ANTHROPIC for p, _, _ in available_providers):
                 available_providers.append((LLMProvider.ANTHROPIC, None, None))
-            
+
             # Create analysis for primary provider
             provider_data = available_providers[0]
             if len(provider_data) == 3:
@@ -516,7 +569,7 @@ def execute_scheduled_analysis(schedule_id: int, stock_id: int, user_id: int, an
             else:
                 provider, api_key = provider_data[:2]
                 model_name = None
-            
+
             analysis = Analysis(
                 id=None,
                 stock_id=stock_id,
@@ -528,13 +581,13 @@ def execute_scheduled_analysis(schedule_id: int, stock_id: int, user_id: int, an
                 prompt=f"Scheduled {analysis_type} analysis",
                 created_at=datetime.utcnow(),
             )
-            
+
             created = await analysis_repo.create(analysis)
-            
+
             # Update schedule
             schedule.last_run = datetime.utcnow()
             await schedule_repo.update(schedule)
-            
+
             # Queue processing
             process_analysis_with_provider.delay(
                 analysis_id=created.id,
@@ -545,14 +598,14 @@ def execute_scheduled_analysis(schedule_id: int, stock_id: int, user_id: int, an
                 api_key=api_key,
                 model_name=model_name,
             )
-            
+
             return {
                 "status": "success",
                 "schedule_id": schedule_id,
                 "analysis_id": created.id,
                 "provider": provider.value,
             }
-    
+
     try:
         return run_async(_execute())
     except Exception as e:
@@ -564,29 +617,29 @@ def execute_scheduled_analysis(schedule_id: int, stock_id: int, user_id: int, an
 def check_and_execute_schedules():
     """Periodically check and execute due schedules"""
     logger.info("Checking scheduled analyses...")
-    
+
     async def _check():
         async with AsyncSessionLocal() as session:
             schedule_repo = ScheduleRepository(session)
             schedules = await schedule_repo.get_all_active()
-            
+
             now = datetime.utcnow()
             executed = 0
-            
+
             for schedule in schedules:
                 should_run = False
                 last_run = schedule.last_run
-                
+
                 if last_run and last_run.tzinfo:
                     last_run = last_run.replace(tzinfo=None)
-                
+
                 if schedule.frequency == ScheduleFrequency.HOURLY:
                     should_run = not last_run or (now - last_run) >= timedelta(hours=1)
                 elif schedule.frequency == ScheduleFrequency.DAILY:
                     should_run = not last_run or (now - last_run) >= timedelta(days=1)
                 elif schedule.frequency == ScheduleFrequency.WEEKLY:
                     should_run = not last_run or (now - last_run) >= timedelta(weeks=1)
-                
+
                 if should_run:
                     execute_scheduled_analysis.delay(
                         schedule_id=schedule.id,
@@ -595,9 +648,9 @@ def check_and_execute_schedules():
                         analysis_type=schedule.analysis_type.value,
                     )
                     executed += 1
-            
+
             return {"checked": len(schedules), "executed": executed}
-    
+
     try:
         return run_async(_check())
     except Exception as e:
@@ -609,32 +662,36 @@ def check_and_execute_schedules():
 def fetch_stock_prices(symbol: str):
     """Fetch stock prices"""
     logger.info(f"Fetching prices for {symbol}")
-    
+
     async def _fetch():
         from src.infrastructure.external.stock_data_factory import get_stock_data_client
         from src.domain.value_objects.symbol import Symbol
-        
+
         yahoo_client = get_stock_data_client()
         price_data = await yahoo_client.get_current_price(symbol)
-        
+
         if not price_data:
             return None
-        
+
         async with AsyncSessionLocal() as session:
             stock_repo = StockRepository(session)
             symbol_obj = Symbol(symbol)
             stock = await stock_repo.get_by_symbol(symbol_obj)
-            
+
             if stock and stock.id:
                 price_entity = yahoo_client.to_stock_price_entity(stock.id, price_data)
                 await stock_repo.add_price(price_entity)
                 kafka_producer.publish_stock_update(symbol, price_data)
-        
+
         return price_data
-    
+
     try:
         result = run_async(_fetch())
-        return {"status": "success", "symbol": symbol, "price": result.get("price") if result else None}
+        return {
+            "status": "success",
+            "symbol": symbol,
+            "price": result.get("price") if result else None,
+        }
     except Exception as e:
         logger.error(f"Error fetching prices for {symbol}: {e}")
         return {"status": "error", "error": str(e)}
@@ -644,7 +701,7 @@ def fetch_stock_prices(symbol: str):
 def fetch_watched_stock_prices():
     """Fetch prices for all watched stocks"""
     logger.info("Fetching prices for watched stocks...")
-    
+
     async def _fetch_all():
         async with AsyncSessionLocal() as session:
             # Reuse the shared "what stocks does any user care about" helper —
@@ -658,7 +715,7 @@ def fetch_watched_stock_prices():
             await asyncio.sleep(0.5)  # Rate limit
 
         return {"fetched": fetched}
-    
+
     try:
         return run_async(_fetch_all())
     except Exception as e:
@@ -668,7 +725,9 @@ def fetch_watched_stock_prices():
 
 # Legacy task for backward compatibility
 @celery_app.task(name="process_analysis")
-def process_analysis(analysis_id: int, stock_id: int, user_id: int, analysis_type: str, prompt: str = None):
+def process_analysis(
+    analysis_id: int, stock_id: int, user_id: int, analysis_type: str, prompt: str = None
+):
     """Process analysis - routes to multi-provider task"""
     return process_analysis_with_provider.delay(
         analysis_id=analysis_id,
@@ -686,6 +745,7 @@ def process_analysis(analysis_id: int, stock_id: int, user_id: int, analysis_typ
 # Uses ONLY dynamic data: user watched stocks, positions, and real Yahoo data
 # ============================================================================
 
+
 async def get_dynamic_stock_list(session, user_id: int = None) -> list:
     """
     Get stocks dynamically from:
@@ -699,9 +759,9 @@ async def get_dynamic_stock_list(session, user_id: int = None) -> list:
     from src.infrastructure.database.models.stock import StockModel
     from src.infrastructure.database.models.risk_profile import RiskProfileModel
     from sqlalchemy import select, distinct, desc
-    
+
     symbols = set()
-    
+
     # 1. Get all stocks from user positions
     query = select(distinct(PositionModel.stock_symbol))
     if user_id:
@@ -710,38 +770,34 @@ async def get_dynamic_stock_list(session, user_id: int = None) -> list:
     for row in result.fetchall():
         if row[0]:
             symbols.add(row[0])
-    
+
     # 2. Get watched/recently viewed stocks (most-recently-created first —
     # StockModel doesn't track an updated_at column, so created_at is the
     # closest proxy for "what users have touched lately").
     result = await session.execute(
-        select(StockModel.symbol)
-        .order_by(desc(StockModel.created_at))
-        .limit(50)
+        select(StockModel.symbol).order_by(desc(StockModel.created_at)).limit(50)
     )
     for row in result.fetchall():
         if row[0]:
             symbols.add(row[0])
-    
+
     # 3. If user has risk profile, get stocks matching their preferences
     if user_id:
         profile_result = await session.execute(
             select(RiskProfileModel).where(RiskProfileModel.user_id == user_id)
         )
         profile = profile_result.scalar_one_or_none()
-        
+
         if profile and profile.preferred_sectors:
             # Get stocks from preferred sectors
-            preferred = profile.preferred_sectors.split(',')
+            preferred = profile.preferred_sectors.split(",")
             sector_result = await session.execute(
-                select(StockModel.symbol)
-                .where(StockModel.sector.in_(preferred))
-                .limit(20)
+                select(StockModel.symbol).where(StockModel.sector.in_(preferred)).limit(20)
             )
             for row in sector_result.fetchall():
                 if row[0]:
                     symbols.add(row[0])
-    
+
     return list(symbols)
 
 
@@ -749,12 +805,12 @@ async def get_user_risk_level(session, user_id: int) -> str:
     """Get user's risk level from their profile"""
     from src.infrastructure.database.models.risk_profile import RiskProfileModel
     from sqlalchemy import select
-    
+
     result = await session.execute(
         select(RiskProfileModel).where(RiskProfileModel.user_id == user_id)
     )
     profile = result.scalar_one_or_none()
-    
+
     if profile:
         return profile.risk_tolerance
     return "moderate"  # Default
@@ -764,7 +820,7 @@ async def get_all_user_profiles(session) -> list:
     """Get all users with risk profiles for personalized scanning"""
     from src.infrastructure.database.models.risk_profile import RiskProfileModel
     from sqlalchemy import select
-    
+
     result = await session.execute(select(RiskProfileModel))
     return result.scalars().all()
 
@@ -772,24 +828,25 @@ async def get_all_user_profiles(session) -> list:
 async def get_trending_from_yahoo() -> list:
     """Fetch real trending stocks from Yahoo Finance"""
     from src.infrastructure.external.stock_data_factory import get_stock_data_client
-    
+
     yahoo = get_stock_data_client()
-    
+
     try:
         # Yahoo Finance trending tickers endpoint
         import aiohttp
+
         async with aiohttp.ClientSession() as client_session:
             url = "https://query1.finance.yahoo.com/v1/finance/trending/US"
-            headers = {'User-Agent': yahoo.USER_AGENT}
-            
+            headers = {"User-Agent": yahoo.USER_AGENT}
+
             async with client_session.get(url, headers=headers, timeout=10) as response:
                 if response.status == 200:
                     data = await response.json()
-                    quotes = data.get('finance', {}).get('result', [{}])[0].get('quotes', [])
-                    return [q.get('symbol') for q in quotes if q.get('symbol')][:20]
+                    quotes = data.get("finance", {}).get("result", [{}])[0].get("quotes", [])
+                    return [q.get("symbol") for q in quotes if q.get("symbol")][:20]
     except Exception as e:
         logger.warning(f"Could not fetch trending from Yahoo: {e}")
-    
+
     return []
 
 
@@ -801,47 +858,57 @@ def scan_market_open():
     Uses DYNAMIC stock list from user data
     """
     logger.info("🔔 Market Open Scanner starting...")
-    
+
     async def _scan():
         from src.infrastructure.external.stock_data_factory import get_stock_data_client
-        
+
         yahoo = get_stock_data_client()
         results = []
-        
+
         async with AsyncSessionLocal() as session:
             stock_repo = StockRepository(session)
             recommendation_repo = RecommendationRepository(session)
-            
+
             # Get dynamic stock list
             symbols = await get_dynamic_stock_list(session)
             if not symbols:
                 symbols = await get_trending_from_yahoo()
-            
+
             for symbol in symbols[:10]:  # Limit to avoid rate limits
                 try:
                     price_data = await yahoo.get_current_price(symbol)
                     if price_data:
                         # Check for significant move (>2%)
                         if price_data.get("open") and price_data.get("close"):
-                            gap = ((price_data["open"] - price_data["close"]) / price_data["close"]) * 100
-                            
+                            gap = (
+                                (price_data["open"] - price_data["close"]) / price_data["close"]
+                            ) * 100
+
                             if abs(gap) > 2:
-                                results.append({
-                                    "symbol": symbol,
-                                    "gap_percent": gap,
-                                    "direction": "UP" if gap > 0 else "DOWN"
-                                })
-                                
+                                results.append(
+                                    {
+                                        "symbol": symbol,
+                                        "gap_percent": gap,
+                                        "direction": "UP" if gap > 0 else "DOWN",
+                                    }
+                                )
+
                                 # Auto-create signal for all users with positions
-                                from src.domain.entities.recommendation import Recommendation, RecommendationType
+                                from src.domain.entities.recommendation import (
+                                    Recommendation,
+                                    RecommendationType,
+                                )
                                 from decimal import Decimal
-                                
-                                rec_type = RecommendationType.BUY if gap > 2 else RecommendationType.SELL
-                                
+
+                                rec_type = (
+                                    RecommendationType.BUY if gap > 2 else RecommendationType.SELL
+                                )
+
                                 # Get stock id
                                 from src.domain.value_objects.symbol import Symbol
+
                                 stock = await stock_repo.get_by_symbol(Symbol(symbol))
-                                
+
                                 if stock:
                                     rec = Recommendation(
                                         id=None,
@@ -854,14 +921,14 @@ def scan_market_open():
                                         created_at=datetime.utcnow(),
                                     )
                                     await recommendation_repo.create(rec)
-                    
+
                     await asyncio.sleep(0.5)
                 except Exception as e:
                     logger.error(f"Error scanning {symbol}: {e}")
-        
+
         logger.info(f"📊 Market Open: Found {len(results)} significant movers")
         return {"status": "success", "movers": results}
-    
+
     try:
         return run_async(_scan())
     except Exception as e:
@@ -876,41 +943,43 @@ def scan_market_close():
     Summarizes day's performance - uses DYNAMIC stock list
     """
     logger.info("🔔 Market Close Scanner starting...")
-    
+
     async def _scan():
         from src.infrastructure.external.stock_data_factory import get_stock_data_client
-        
+
         yahoo = get_stock_data_client()
         results = {"gainers": [], "losers": [], "summary": {}}
-        
+
         async with AsyncSessionLocal() as session:
             symbols = await get_dynamic_stock_list(session)
             if not symbols:
                 symbols = await get_trending_from_yahoo()
-        
+
         for symbol in symbols[:15]:
             try:
                 price_data = await yahoo.get_current_price(symbol)
                 if price_data and price_data.get("open"):
                     change = ((price_data["price"] - price_data["open"]) / price_data["open"]) * 100
-                    
+
                     entry = {"symbol": symbol, "change": change, "price": price_data["price"]}
-                    
+
                     if change > 2:
                         results["gainers"].append(entry)
                     elif change < -2:
                         results["losers"].append(entry)
-                
+
                 await asyncio.sleep(0.3)
             except Exception as e:
                 logger.error(f"Error closing scan {symbol}: {e}")
-        
+
         results["gainers"].sort(key=lambda x: x["change"], reverse=True)
         results["losers"].sort(key=lambda x: x["change"])
-        
-        logger.info(f"📊 Market Close: {len(results['gainers'])} gainers, {len(results['losers'])} losers")
+
+        logger.info(
+            f"📊 Market Close: {len(results['gainers'])} gainers, {len(results['losers'])} losers"
+        )
         return {"status": "success", **results}
-    
+
     try:
         return run_async(_scan())
     except Exception as e:
@@ -925,53 +994,60 @@ def scan_top_movers():
     Uses DYNAMIC stock list from user positions and watched stocks
     """
     logger.info("📈 Top Movers Scanner starting...")
-    
+
     async def _scan():
         from src.infrastructure.external.stock_data_factory import get_stock_data_client
-        
+
         yahoo = get_stock_data_client()
         movers = []
-        
+
         async with AsyncSessionLocal() as session:
             stock_repo = StockRepository(session)
-            
+
             # Get dynamic stock list
             symbols = await get_dynamic_stock_list(session)
             if not symbols:
                 symbols = await get_trending_from_yahoo()
-            
+
             for symbol in symbols[:12]:
                 try:
                     price_data = await yahoo.get_current_price(symbol)
                     if price_data:
                         change = 0
                         if price_data.get("open") and price_data["open"] > 0:
-                            change = ((price_data["price"] - price_data["open"]) / price_data["open"]) * 100
-                        
+                            change = (
+                                (price_data["price"] - price_data["open"]) / price_data["open"]
+                            ) * 100
+
                         if abs(change) > 1.5:
-                            movers.append({
-                                "symbol": symbol,
-                                "price": price_data["price"],
-                                "change": change,
-                                "volume": price_data.get("volume", 0)
-                            })
-                            
+                            movers.append(
+                                {
+                                    "symbol": symbol,
+                                    "price": price_data["price"],
+                                    "change": change,
+                                    "volume": price_data.get("volume", 0),
+                                }
+                            )
+
                             # Trigger auto-analysis for significant movers
                             if abs(change) > 3:
                                 from src.domain.value_objects.symbol import Symbol
+
                                 stock = await stock_repo.get_by_symbol(Symbol(symbol))
                                 if stock:
                                     # Queue analysis for all active users watching this stock
-                                    logger.info(f"🚀 Queuing analysis for {symbol} ({change:.1f}% move)")
-                    
+                                    logger.info(
+                                        f"🚀 Queuing analysis for {symbol} ({change:.1f}% move)"
+                                    )
+
                     await asyncio.sleep(0.4)
                 except Exception as e:
                     logger.error(f"Error scanning mover {symbol}: {e}")
-        
+
         movers.sort(key=lambda x: abs(x["change"]), reverse=True)
         logger.info(f"📈 Found {len(movers)} top movers")
         return {"status": "success", "movers": movers[:10]}
-    
+
     try:
         return run_async(_scan())
     except Exception as e:
@@ -987,15 +1063,15 @@ def portfolio_watchdog():
     Conservative users get alerts at -3%, Aggressive at -10%
     """
     logger.info("🐕 Portfolio Watchdog starting...")
-    
+
     async def _watch():
         from src.infrastructure.external.stock_data_factory import get_stock_data_client
         from src.infrastructure.database.models.wallet import PositionModel
         from sqlalchemy import select, distinct
-        
+
         yahoo = get_stock_data_client()
         alerts = []
-        
+
         # Risk-based alert thresholds
         ALERT_THRESHOLDS = {
             "very_conservative": {"loss": -2, "gain": 5},
@@ -1004,47 +1080,58 @@ def portfolio_watchdog():
             "aggressive": {"loss": -8, "gain": 15},
             "very_aggressive": {"loss": -10, "gain": 20},
         }
-        
+
         async with AsyncSessionLocal() as session:
             # Get all user profiles for personalized alerts
             profiles = await get_all_user_profiles(session)
             profile_map = {p.user_id: p.risk_tolerance for p in profiles}
-            
+
             # Get all unique symbols from positions
-            result = await session.execute(
-                select(distinct(PositionModel.stock_symbol))
-            )
+            result = await session.execute(select(distinct(PositionModel.stock_symbol)))
             symbols = [row[0] for row in result.fetchall()]
-            
+
             recommendation_repo = RecommendationRepository(session)
             stock_repo = StockRepository(session)
-            
+
             for symbol in symbols[:20]:  # Limit
                 try:
                     price_data = await yahoo.get_current_price(symbol)
                     if price_data and price_data.get("open"):
-                        change = ((price_data["price"] - price_data["open"]) / price_data["open"]) * 100
-                        
+                        change = (
+                            (price_data["price"] - price_data["open"]) / price_data["open"]
+                        ) * 100
+
                         # Alert on >3% move
                         if abs(change) > 3:
-                            alerts.append({
-                                "symbol": symbol,
-                                "change": change,
-                                "price": price_data["price"],
-                                "alert_type": "GAIN" if change > 0 else "LOSS"
-                            })
-                            
+                            alerts.append(
+                                {
+                                    "symbol": symbol,
+                                    "change": change,
+                                    "price": price_data["price"],
+                                    "alert_type": "GAIN" if change > 0 else "LOSS",
+                                }
+                            )
+
                             # Create urgent recommendation
-                            from src.domain.entities.recommendation import Recommendation, RecommendationType
+                            from src.domain.entities.recommendation import (
+                                Recommendation,
+                                RecommendationType,
+                            )
                             from src.domain.value_objects.symbol import Symbol
                             from decimal import Decimal
-                            
+
                             stock = await stock_repo.get_by_symbol(Symbol(symbol))
                             if stock:
-                                rec_type = RecommendationType.SELL if change < -5 else (
-                                    RecommendationType.BUY if change > 5 else RecommendationType.HOLD
+                                rec_type = (
+                                    RecommendationType.SELL
+                                    if change < -5
+                                    else (
+                                        RecommendationType.BUY
+                                        if change > 5
+                                        else RecommendationType.HOLD
+                                    )
                                 )
-                                
+
                                 rec = Recommendation(
                                     id=None,
                                     stock_id=stock.id,
@@ -1056,14 +1143,14 @@ def portfolio_watchdog():
                                     created_at=datetime.utcnow(),
                                 )
                                 await recommendation_repo.create(rec)
-                    
+
                     await asyncio.sleep(0.3)
                 except Exception as e:
                     logger.error(f"Watchdog error for {symbol}: {e}")
-        
+
         logger.info(f"🐕 Watchdog: {len(alerts)} alerts generated")
         return {"status": "success", "alerts": alerts}
-    
+
     try:
         return run_async(_watch())
     except Exception as e:
@@ -1078,49 +1165,53 @@ def analyze_trending_stocks():
     AI analysis on user's watched/position stocks + real Yahoo trending
     """
     logger.info("🔥 Trending Stocks Analysis starting...")
-    
+
     async def _analyze():
         async with AsyncSessionLocal() as session:
             from src.domain.value_objects.symbol import Symbol
-            
+
             stock_repo = StockRepository(session)
             api_key_repo = UserAPIKeyRepository(session)
-            
+
             analyzed = []
-            
+
             # Get dynamic symbols from multiple sources for better coverage
             symbols = await get_dynamic_stock_list(session)
             trending = await get_trending_from_yahoo()
-            
+
             # Also get from market screener for comprehensive coverage
             try:
                 from src.infrastructure.external.market_screener import market_screener
+
                 gainers = await market_screener.get_day_gainers(count=10)
                 gainer_symbols = [s["symbol"] for s in gainers]
             except Exception as e:
                 logger.debug(f"Could not fetch gainers: {e}")
                 gainer_symbols = []
-            
+
             # Combine and deduplicate, prioritize trending and gainers
             all_symbols = list(set(trending + gainer_symbols + symbols))[:12]  # Increased to 12
-            
+
             for symbol in all_symbols:
                 try:
                     stock = await stock_repo.get_by_symbol(Symbol(symbol))
                     if not stock:
-                        from src.infrastructure.external.stock_data_factory import get_stock_data_client
+                        from src.infrastructure.external.stock_data_factory import (
+                            get_stock_data_client,
+                        )
+
                         yahoo = get_stock_data_client()
                         info = await yahoo.get_stock_info(symbol)
                         if info:
                             stock = yahoo.to_stock_entity(symbol, info)
                             stock = await stock_repo.create(stock)
-                    
+
                     if stock:
                         # Queue analysis with local LLM (no API key needed)
                         from src.domain.entities.analysis import Analysis, AnalysisStatus
-                        
+
                         analysis_repo = AnalysisRepository(session)
-                        
+
                         analysis = Analysis(
                             id=None,
                             stock_id=stock.id,
@@ -1132,9 +1223,9 @@ def analyze_trending_stocks():
                             prompt=f"Trending stock technical analysis for {symbol}",
                             created_at=datetime.utcnow(),
                         )
-                        
+
                         created = await analysis_repo.create(analysis)
-                        
+
                         process_analysis_with_provider.delay(
                             analysis_id=created.id,
                             stock_id=stock.id,
@@ -1143,16 +1234,16 @@ def analyze_trending_stocks():
                             provider="anthropic",
                             api_key=None,
                         )
-                        
+
                         analyzed.append(symbol)
-                    
+
                     await asyncio.sleep(1)
                 except Exception as e:
                     logger.error(f"Trending analysis error for {symbol}: {e}")
-        
+
         logger.info(f"🔥 Analyzed {len(analyzed)} trending stocks")
         return {"status": "success", "analyzed": analyzed}
-    
+
     try:
         return run_async(_analyze())
     except Exception as e:
@@ -1167,41 +1258,41 @@ def generate_daily_summary():
     Generates summary based on user's stocks + real trending
     """
     logger.info("📝 Generating Daily Market Summary...")
-    
+
     async def _generate():
         from src.infrastructure.external.stock_data_factory import get_stock_data_client
-        
+
         yahoo = get_stock_data_client()
         summary = {
             "date": datetime.utcnow().strftime("%Y-%m-%d"),
             "top_gainers": [],
             "top_losers": [],
             "most_active": [],
-            "market_sentiment": "neutral"
+            "market_sentiment": "neutral",
         }
-        
+
         gainers_count = 0
         losers_count = 0
-        
+
         # Get dynamic symbols
         async with AsyncSessionLocal() as session:
             symbols = await get_dynamic_stock_list(session)
             trending = await get_trending_from_yahoo()
             all_symbols = list(set(symbols + trending))[:20]
-        
+
         for symbol in all_symbols:
             try:
                 price_data = await yahoo.get_current_price(symbol)
                 if price_data and price_data.get("open"):
                     change = ((price_data["price"] - price_data["open"]) / price_data["open"]) * 100
-                    
+
                     entry = {
                         "symbol": symbol,
                         "price": price_data["price"],
                         "change": round(change, 2),
-                        "volume": price_data.get("volume", 0)
+                        "volume": price_data.get("volume", 0),
                     }
-                    
+
                     if change > 0:
                         gainers_count += 1
                         if change > 1:
@@ -1210,32 +1301,29 @@ def generate_daily_summary():
                         losers_count += 1
                         if change < -1:
                             summary["top_losers"].append(entry)
-                
+
                 await asyncio.sleep(0.3)
             except Exception as e:
                 logger.error(f"Summary error for {symbol}: {e}")
-        
+
         summary["top_gainers"].sort(key=lambda x: x["change"], reverse=True)
         summary["top_losers"].sort(key=lambda x: x["change"])
         summary["top_gainers"] = summary["top_gainers"][:5]
         summary["top_losers"] = summary["top_losers"][:5]
-        
+
         # Determine market sentiment
         if gainers_count > losers_count * 1.5:
             summary["market_sentiment"] = "bullish"
         elif losers_count > gainers_count * 1.5:
             summary["market_sentiment"] = "bearish"
-        
+
         logger.info(f"📝 Daily Summary: {summary['market_sentiment']} sentiment")
-        
+
         # Store summary in Kafka for real-time updates
-        kafka_producer.publish_market_update({
-            "type": "daily_summary",
-            "data": summary
-        })
-        
+        kafka_producer.publish_market_update({"type": "daily_summary", "data": summary})
+
         return {"status": "success", "summary": summary}
-    
+
     try:
         return run_async(_generate())
     except Exception as e:
@@ -1250,19 +1338,19 @@ def generate_weekly_report():
     Generates weekly performance reports for users
     """
     logger.info("📊 Generating Weekly Reports...")
-    
+
     async def _generate():
         from src.infrastructure.database.models.wallet import PositionModel
         from src.infrastructure.database.models.wallet import WalletModel
         from sqlalchemy import select
-        
+
         async with AsyncSessionLocal() as session:
             # Get all wallets with positions
             result = await session.execute(select(WalletModel))
             wallets = result.scalars().all()
-            
+
             reports_generated = 0
-            
+
             for wallet in wallets:
                 try:
                     # Calculate weekly performance
@@ -1270,10 +1358,10 @@ def generate_weekly_report():
                     reports_generated += 1
                 except Exception as e:
                     logger.error(f"Report error for wallet {wallet.id}: {e}")
-        
+
         logger.info(f"📊 Generated {reports_generated} weekly reports")
         return {"status": "success", "reports": reports_generated}
-    
+
     try:
         return run_async(_generate())
     except Exception as e:
@@ -1288,64 +1376,65 @@ def check_price_alerts():
     Checks user-defined price alerts and triggers notifications
     """
     logger.info("🔔 Checking Price Alerts...")
-    
+
     async def _check():
         # This would check a price_alerts table and trigger notifications
         # For now, we check portfolio positions for stop-loss/take-profit levels
-        
+
         from src.infrastructure.external.stock_data_factory import get_stock_data_client
         from src.infrastructure.database.models.wallet import PositionModel
         from sqlalchemy import select
-        
+
         yahoo = get_stock_data_client()
         triggered = []
-        
+
         async with AsyncSessionLocal() as session:
             result = await session.execute(select(PositionModel))
             positions = result.scalars().all()
-            
+
             checked_symbols = set()
-            
+
             for position in positions:
                 if position.stock_symbol in checked_symbols:
                     continue
                 checked_symbols.add(position.stock_symbol)
-                
+
                 try:
                     price_data = await yahoo.get_current_price(position.stock_symbol)
                     if price_data:
                         current_price = price_data["price"]
                         avg_cost = float(position.average_cost)
-                        
+
                         pnl_percent = ((current_price - avg_cost) / avg_cost) * 100
-                        
+
                         # Auto alerts at -10% and +20%
                         if pnl_percent <= -10:
-                            triggered.append({
-                                "symbol": position.stock_symbol,
-                                "type": "STOP_LOSS",
-                                "pnl": pnl_percent,
-                                "price": current_price
-                            })
+                            triggered.append(
+                                {
+                                    "symbol": position.stock_symbol,
+                                    "type": "STOP_LOSS",
+                                    "pnl": pnl_percent,
+                                    "price": current_price,
+                                }
+                            )
                         elif pnl_percent >= 20:
-                            triggered.append({
-                                "symbol": position.stock_symbol,
-                                "type": "TAKE_PROFIT",
-                                "pnl": pnl_percent,
-                                "price": current_price
-                            })
-                    
+                            triggered.append(
+                                {
+                                    "symbol": position.stock_symbol,
+                                    "type": "TAKE_PROFIT",
+                                    "pnl": pnl_percent,
+                                    "price": current_price,
+                                }
+                            )
+
                     await asyncio.sleep(0.2)
                 except Exception as e:
                     logger.error(f"Alert check error for {position.stock_symbol}: {e}")
-        
+
         if triggered:
             logger.info(f"🔔 {len(triggered)} price alerts triggered")
-            kafka_producer.publish_market_update({
-                "type": "price_alerts",
-                "alerts": triggered
-            })
-        
+            kafka_producer.publish_market_update({"type": "price_alerts", "alerts": triggered})
+
         return {"status": "success", "triggered": len(triggered), "alerts": triggered}
 
     try:
@@ -1358,6 +1447,7 @@ def check_price_alerts():
 # ============================================================================
 # BACKTESTING TASK
 # ============================================================================
+
 
 @celery_app.task(name="run_backtest_task", bind=True, max_retries=2, default_retry_delay=30)
 def run_backtest_task(
@@ -1380,7 +1470,10 @@ def run_backtest_task(
     """
     logger.info(
         "run_backtest_task: symbol=%s strategy=%s start=%s end=%s",
-        symbol, strategy, start_date, end_date,
+        symbol,
+        strategy,
+        start_date,
+        end_date,
     )
 
     from datetime import date as _date
@@ -1416,6 +1509,7 @@ def run_backtest_task(
 # NEWS INGESTION + SENTIMENT
 # ============================================================================
 
+
 @celery_app.task(name="fetch_news_for_watched_stocks", bind=True, max_retries=2)
 def fetch_news_for_watched_stocks(self):
     """Hourly: queue news fetch for each symbol in the dynamic watch list."""
@@ -1425,6 +1519,7 @@ def fetch_news_for_watched_stocks(self):
         async with AsyncSessionLocal() as session:
             symbols = await get_dynamic_stock_list(session)
         from src.config import settings as cfg
+
         capped = symbols[: cfg.NEWS_MAX_SYMBOLS_PER_RUN]
         for symbol in capped:
             try:
@@ -1486,7 +1581,9 @@ def fetch_news_for_symbol(self, symbol: str, include_brave: bool = False):
                     company = (stock.name or "").strip()
                     query = f"{symbol} {company} stock" if company else f"{symbol} stock"
                     try:
-                        raw_articles.extend(await brave.search_news(query, count=cfg.BRAVE_RESULTS_PER_QUERY))
+                        raw_articles.extend(
+                            await brave.search_news(query, count=cfg.BRAVE_RESULTS_PER_QUERY)
+                        )
                     except Exception as e:
                         logger.warning(f"Brave search failed for {symbol}: {e}")
 
@@ -1497,7 +1594,10 @@ def fetch_news_for_symbol(self, symbol: str, include_brave: bool = False):
                 if not url:
                     continue
                 existing = by_url.get(url)
-                if existing is None or (existing.get("sentiment_score") is None and art.get("sentiment_score") is not None):
+                if existing is None or (
+                    existing.get("sentiment_score") is None
+                    and art.get("sentiment_score") is not None
+                ):
                     by_url[url] = art
 
             saved = 0
@@ -1548,6 +1648,7 @@ def fetch_news_for_symbol(self, symbol: str, include_brave: bool = False):
 # LIVE SIGNAL DISCOVERY PIPELINE
 # ============================================================================
 
+
 @celery_app.task(name="discover_market_signals", bind=True, max_retries=1)
 def discover_market_signals(self):
     """Top-level signal discovery: assemble universe, fan-out evaluations."""
@@ -1586,6 +1687,7 @@ def discover_market_signals(self):
 @celery_app.task(name="evaluate_signal_candidate", bind=True, max_retries=1, default_retry_delay=30)
 def evaluate_signal_candidate(self, symbol: str):
     """Evaluate one symbol; persist + publish signal if it passes the gate."""
+
     async def _run():
         from src.config import settings as cfg
         from src.infrastructure.services.signal_generator import evaluate_symbol
@@ -1612,15 +1714,18 @@ def evaluate_signal_candidate(self, symbol: str):
 
         # Publish to Kafka so connected dashboards refresh
         try:
-            kafka_producer.publish_signal_generated(symbol, {
-                "id": rec.id,
-                "symbol": symbol,
-                "signal_type": rec.recommendation_type.value,
-                "score": float(rec.score),
-                "confidence": float(rec.confidence),
-                "reasoning": rec.reasoning,
-                "created_at": rec.created_at.isoformat() if rec.created_at else None,
-            })
+            kafka_producer.publish_signal_generated(
+                symbol,
+                {
+                    "id": rec.id,
+                    "symbol": symbol,
+                    "signal_type": rec.recommendation_type.value,
+                    "score": float(rec.score),
+                    "confidence": float(rec.confidence),
+                    "reasoning": rec.reasoning,
+                    "created_at": rec.created_at.isoformat() if rec.created_at else None,
+                },
+            )
         except Exception as e:
             logger.debug(f"kafka publish failed for {symbol}: {e}")
 
@@ -1647,6 +1752,7 @@ def enrich_top_signals_with_llm(self, lookback_minutes: int = 30):
     the last `lookback_minutes` and updates their reasoning with a 2-3
     sentence narrative produced by Anthropic with web_search.
     """
+
     async def _run():
         from src.config import settings as cfg
 
@@ -1731,7 +1837,9 @@ def enrich_top_signals_with_llm(self, lookback_minutes: int = 30):
         return {"status": "error", "error": str(e)}
 
 
-@celery_app.task(name="analyze_news_sentiment_task", bind=True, max_retries=2, default_retry_delay=120)
+@celery_app.task(
+    name="analyze_news_sentiment_task", bind=True, max_retries=2, default_retry_delay=120
+)
 def analyze_news_sentiment_task(self, stock_id: int, symbol: str):
     """LLM summarizes recent articles + emits an aggregate news signal."""
     logger.info(f"📰 Analyzing news sentiment for {symbol} (stock_id={stock_id})")
@@ -1765,11 +1873,16 @@ def analyze_news_sentiment_task(self, stock_id: int, symbol: str):
         result: dict | None = None
         try:
             from src.infrastructure.external.llm_client import LLMClient
+
             if not cfg.ANTHROPIC_API_KEY and not cfg.OPENAI_API_KEY:
                 logger.info("No LLM keys configured — skipping news sentiment analysis")
                 return {"status": "skipped", "reason": "no_llm_key"}
 
-            client = LLMFactory.create_client(LLMProvider.ANTHROPIC) if cfg.ANTHROPIC_API_KEY else LLMFactory.create_client(LLMProvider.OPENAI)
+            client = (
+                LLMFactory.create_client(LLMProvider.ANTHROPIC)
+                if cfg.ANTHROPIC_API_KEY
+                else LLMFactory.create_client(LLMProvider.OPENAI)
+            )
             if isinstance(client, LLMClient):
                 result = await client.analyze_news_sentiment(
                     symbol=symbol,
@@ -1785,16 +1898,18 @@ def analyze_news_sentiment_task(self, stock_id: int, symbol: str):
 
         # Emit Kafka signal so dashboard/realtime services can pick it up.
         try:
-            kafka_producer.publish_market_update({
-                "type": "news_signal",
-                "symbol": symbol,
-                "sentiment": result.get("sentiment", "neutral"),
-                "sentiment_score": result.get("sentiment_score"),
-                "summary": result.get("summary"),
-                "confidence": result.get("confidence"),
-                "article_count": len(articles),
-                "timestamp": datetime.utcnow().isoformat(),
-            })
+            kafka_producer.publish_market_update(
+                {
+                    "type": "news_signal",
+                    "symbol": symbol,
+                    "sentiment": result.get("sentiment", "neutral"),
+                    "sentiment_score": result.get("sentiment_score"),
+                    "summary": result.get("summary"),
+                    "confidence": result.get("confidence"),
+                    "article_count": len(articles),
+                    "timestamp": datetime.utcnow().isoformat(),
+                }
+            )
         except Exception as e:
             logger.debug(f"Kafka news_signal publish failed: {e}")
 

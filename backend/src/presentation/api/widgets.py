@@ -26,16 +26,16 @@ async def create_widget(
     """Create a new widget"""
     user_id = current_user["user_id"]
     repo = WidgetRepository(db)
-    
+
     use_case = CreateWidgetUseCase(repo)
-    
+
     widget = await use_case.execute(
         user_id=user_id,
         widget_type=request.widget_type,
         config=request.config,
         position=request.position,
     )
-    
+
     return WidgetResponse(
         id=widget.id,
         user_id=widget.user_id,
@@ -56,13 +56,13 @@ async def list_widgets(
     """List widgets for current user"""
     user_id = current_user["user_id"]
     repo = WidgetRepository(db)
-    
+
     from src.domain.entities.widget import WidgetType
-    
+
     widget_type_enum = WidgetType(widget_type) if widget_type else None
-    
+
     widgets = await repo.get_by_user_id(user_id, widget_type_enum)
-    
+
     return WidgetListResponse(
         widgets=[
             WidgetResponse(
@@ -89,19 +89,19 @@ async def get_widget(
     """Get widget by ID"""
     repo = WidgetRepository(db)
     widget = await repo.get_by_id(widget_id)
-    
+
     if not widget:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Widget not found",
         )
-    
+
     if widget.user_id != current_user["user_id"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to view this widget",
         )
-    
+
     return WidgetResponse(
         id=widget.id,
         user_id=widget.user_id,
@@ -123,16 +123,16 @@ async def update_widget(
     """Update widget"""
     user_id = current_user["user_id"]
     repo = WidgetRepository(db)
-    
+
     use_case = CreateWidgetUseCase(repo)
-    
+
     widget = await use_case.update_widget(
         widget_id=widget_id,
         user_id=user_id,
         config=request.config,
         position=request.position,
     )
-    
+
     return WidgetResponse(
         id=widget.id,
         user_id=widget.user_id,
@@ -153,7 +153,7 @@ async def delete_widget(
     """Delete widget"""
     user_id = current_user["user_id"]
     repo = WidgetRepository(db)
-    
+
     use_case = CreateWidgetUseCase(repo)
     await use_case.delete_widget(widget_id, user_id)
 
@@ -167,17 +167,19 @@ async def get_widget_data(
     """Get widget data"""
     repo = WidgetRepository(db)
     widget = await repo.get_by_id(widget_id)
-    
+
     if not widget or widget.user_id != current_user["user_id"]:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Widget not found",
         )
-    
+
     # Get widget data using service
     from src.infrastructure.database.repositories.stock_repository import StockRepository
     from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
-    from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
+    from src.infrastructure.database.repositories.recommendation_repository import (
+        RecommendationRepository,
+    )
     from src.infrastructure.database.repositories.news_repository import NewsRepository
     from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
     from src.infrastructure.services.widget_data_service import WidgetDataService
@@ -195,12 +197,11 @@ async def get_widget_data(
         news_repository=news_repo,
         watchlist_repository=watchlist_repo,
     )
-    
+
     data = await widget_service.get_widget_data(widget)
-    
+
     return WidgetDataResponse(
         widget_id=widget.id,
         data=data,
         updated_at=widget.updated_at,
     )
-

@@ -45,6 +45,7 @@ async def create_analysis(
     if not stock_id and request.symbol:
         # Try to find stock by symbol
         from src.domain.value_objects.symbol import Symbol
+
         symbol_obj = Symbol(request.symbol.upper())
         stock = await stock_repo.get_by_symbol(symbol_obj)
         if stock:
@@ -52,25 +53,26 @@ async def create_analysis(
         else:
             # Create stock from Yahoo Finance data
             from src.infrastructure.external.stock_data_factory import get_stock_data_client
+
             yf_client = get_stock_data_client()
             stock_info = await yf_client.get_stock_info(request.symbol.upper())
             if not stock_info:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f"Stock '{request.symbol}' not found"
+                    detail=f"Stock '{request.symbol}' not found",
                 )
             # Create stock entity
             from src.domain.entities.stock import Stock
             from src.domain.value_objects.symbol import Symbol
-            
+
             symbol_obj = Symbol(request.symbol.upper())
             new_stock = Stock(
                 id=None,
                 symbol=symbol_obj.value,
-                name=stock_info.get('name', request.symbol.upper()),
-                exchange=stock_info.get('exchange', ''),
-                sector=stock_info.get('sector'),
-                industry=stock_info.get('industry'),
+                name=stock_info.get("name", request.symbol.upper()),
+                exchange=stock_info.get("exchange", ""),
+                sector=stock_info.get("sector"),
+                industry=stock_info.get("industry"),
             )
             created_stock = await stock_repo.create(new_stock)
             stock_id = created_stock.id
@@ -78,7 +80,7 @@ async def create_analysis(
     if not stock_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Either stock_id or symbol must be provided"
+            detail="Either stock_id or symbol must be provided",
         )
 
     use_case = AnalyzeStockUseCase(
@@ -91,14 +93,16 @@ async def create_analysis(
     # Determine provider
     provider = None
     model_name = request.model_name
-    
+
     if request.provider:
         provider = LLMProvider(request.provider)
         user_key = await api_key_repo.get_by_user_and_provider(user_id, provider)
         if not user_key and provider != LLMProvider.ANTHROPIC:
             # User picked OpenAI/Gemini but has no key. Fall through to fallback
             # selection. Anthropic stays as-is since it can use the system key.
-            logger.warning(f"User {user_id} requested {provider} but no active API key found. Selecting best available...")
+            logger.warning(
+                f"User {user_id} requested {provider} but no active API key found. Selecting best available..."
+            )
             provider = None
     else:
         provider = None
@@ -143,36 +147,30 @@ async def create_analysis(
     except ValueError as e:
         error_msg = str(e)
         if "not found" in error_msg.lower():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=error_msg
-            )
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=error_msg
-        )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=error_msg)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error_msg)
     except HTTPException:
         # Re-raise HTTP exceptions (e.g., rate limit)
         raise
     except Exception as e:
         logger.exception(f"Unexpected error creating analysis for user {user_id}, stock {stock_id}")
-        
+
         error_msg = str(e)
         # Provide more specific error messages
         if "rate limit" in error_msg.lower():
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Rate limit exceeded. Please try again later."
+                detail="Rate limit exceeded. Please try again later.",
             )
         elif "api key" in error_msg.lower() or "authentication" in error_msg.lower():
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or missing API key. Please configure your API keys in Settings."
+                detail="Invalid or missing API key. Please configure your API keys in Settings.",
             )
-        
+
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to create analysis. Please try again later."
+            detail="Failed to create analysis. Please try again later.",
         )
 
     return AnalysisResponse(
@@ -197,20 +195,20 @@ async def get_analysis(
     """Get analysis by ID"""
     repo = AnalysisRepository(db)
     analysis = await repo.get_by_id(analysis_id)
-    
+
     if not analysis:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Analysis not found",
         )
-    
+
     # Check ownership
     if analysis.user_id != current_user["user_id"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to view this analysis",
         )
-    
+
     return AnalysisResponse(
         id=analysis.id,
         stock_id=analysis.stock_id,
@@ -235,14 +233,14 @@ async def list_analyses(
     """List analyses for current user"""
     repo = AnalysisRepository(db)
     user_id = current_user["user_id"]
-    
+
     if stock_id:
         analyses = await repo.get_by_stock_id(stock_id, limit, offset)
         # Filter by user
         analyses = [a for a in analyses if a.user_id == user_id]
     else:
         analyses = await repo.get_by_user_id(user_id, limit, offset)
-    
+
     return AnalysisListResponse(
         analyses=[
             AnalysisResponse(
@@ -262,4 +260,3 @@ async def list_analyses(
         page=(offset // limit) + 1,
         page_size=limit,
     )
-

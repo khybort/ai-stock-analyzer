@@ -143,7 +143,11 @@ async def get_news_pulse(
         else:
             sentiment = "neutral"
 
-    preview = await news_repo.get_for_stock_ids(stock_ids, limit=preview_limit, since=since) if preview_limit else []
+    preview = (
+        await news_repo.get_for_stock_ids(stock_ids, limit=preview_limit, since=since)
+        if preview_limit
+        else []
+    )
 
     return NewsPulseResponse(
         sentiment=sentiment,
@@ -188,5 +192,6 @@ async def trigger_news_fetch(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
     from src.infrastructure.scheduler.tasks import fetch_news_for_symbol
+
     task = fetch_news_for_symbol.delay(symbol.upper(), include_brave=body.include_brave)
     return {"task_id": task.id, "symbol": symbol.upper(), "include_brave": body.include_brave}

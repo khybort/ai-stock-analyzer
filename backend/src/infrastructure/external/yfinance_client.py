@@ -38,13 +38,15 @@ class YFinanceClient(IStockDataClient):
                     continue
                 if any(c in symbol for c in ("=", "^")):
                     continue
-                out.append({
-                    "symbol": symbol,
-                    "name": q.get("longname") or q.get("shortname", ""),
-                    "exchange": q.get("exchDisp") or q.get("exchange", ""),
-                    "sector": q.get("sector", ""),
-                    "industry": q.get("industry", ""),
-                })
+                out.append(
+                    {
+                        "symbol": symbol,
+                        "name": q.get("longname") or q.get("shortname", ""),
+                        "exchange": q.get("exchDisp") or q.get("exchange", ""),
+                        "sector": q.get("sector", ""),
+                        "industry": q.get("industry", ""),
+                    }
+                )
             return out
 
         return await asyncio.to_thread(_search)
@@ -78,7 +80,11 @@ class YFinanceClient(IStockDataClient):
                 t = yf.Ticker(symbol.upper())
                 # fast_info: fastest path, no full info parse
                 fi = t.fast_info
-                price = fi.get("last_price") if isinstance(fi, dict) else getattr(fi, "last_price", None)
+                price = (
+                    fi.get("last_price")
+                    if isinstance(fi, dict)
+                    else getattr(fi, "last_price", None)
+                )
                 if price is None:
                     # Fallback to history
                     hist = t.history(period="5d", interval="1d")
@@ -111,7 +117,9 @@ class YFinanceClient(IStockDataClient):
                     "close": float(price),
                     "previous_close": float(prev),
                     "change": float(price) - float(prev),
-                    "change_percent": ((float(price) - float(prev)) / float(prev) * 100) if prev else 0.0,
+                    "change_percent": ((float(price) - float(prev)) / float(prev) * 100)
+                    if prev
+                    else 0.0,
                 }
             except Exception as e:
                 logger.warning(f"yfinance price failed for {symbol}: {e}")
@@ -140,15 +148,17 @@ class YFinanceClient(IStockDataClient):
                 if close is None or (isinstance(close, float) and close != close):  # NaN
                     continue
                 ts_py = ts.to_pydatetime() if hasattr(ts, "to_pydatetime") else ts
-                out.append({
-                    "timestamp": ts_py,
-                    "price": float(close),
-                    "open": float(row.get("Open", close)),
-                    "high": float(row.get("High", close)),
-                    "low": float(row.get("Low", close)),
-                    "close": float(close),
-                    "volume": int(row.get("Volume", 0) or 0),
-                })
+                out.append(
+                    {
+                        "timestamp": ts_py,
+                        "price": float(close),
+                        "open": float(row.get("Open", close)),
+                        "high": float(row.get("High", close)),
+                        "low": float(row.get("Low", close)),
+                        "close": float(close),
+                        "volume": int(row.get("Volume", 0) or 0),
+                    }
+                )
             logger.info(f"Got {len(out)} historical records for {symbol}")
             return out or None
 
@@ -169,7 +179,8 @@ class YFinanceClient(IStockDataClient):
                 "symbol": info.get("symbol", symbol.upper()),
                 "name": info.get("longName") or info.get("shortName", ""),
                 "price": price,
-                "previous_close": info.get("regularMarketPreviousClose") or info.get("previousClose"),
+                "previous_close": info.get("regularMarketPreviousClose")
+                or info.get("previousClose"),
                 "open": info.get("regularMarketOpen") or info.get("open"),
                 "day_high": info.get("regularMarketDayHigh") or info.get("dayHigh"),
                 "day_low": info.get("regularMarketDayLow") or info.get("dayLow"),
@@ -204,15 +215,32 @@ class YFinanceClient(IStockDataClient):
                 key = sym.upper()
                 try:
                     fi = tickers.tickers[key].fast_info
-                    price = fi.get("last_price") if isinstance(fi, dict) else getattr(fi, "last_price", None)
+                    price = (
+                        fi.get("last_price")
+                        if isinstance(fi, dict)
+                        else getattr(fi, "last_price", None)
+                    )
                     if price is None:
                         continue
-                    prev = (fi.get("previous_close") if isinstance(fi, dict) else getattr(fi, "previous_close", None)) or price
+                    prev = (
+                        fi.get("previous_close")
+                        if isinstance(fi, dict)
+                        else getattr(fi, "previous_close", None)
+                    ) or price
                     out[key] = {
                         "price": float(price),
                         "change": float(price) - float(prev),
-                        "change_percent": ((float(price) - float(prev)) / float(prev) * 100) if prev else 0.0,
-                        "volume": int((fi.get("last_volume") if isinstance(fi, dict) else getattr(fi, "last_volume", 0)) or 0),
+                        "change_percent": ((float(price) - float(prev)) / float(prev) * 100)
+                        if prev
+                        else 0.0,
+                        "volume": int(
+                            (
+                                fi.get("last_volume")
+                                if isinstance(fi, dict)
+                                else getattr(fi, "last_volume", 0)
+                            )
+                            or 0
+                        ),
                     }
                 except Exception as e:
                     logger.debug(f"yfinance per-symbol miss for {key}: {e}")

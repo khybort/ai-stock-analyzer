@@ -128,13 +128,10 @@ def record_llm_call(
 
     pricing = _pricing_for(model)
     if pricing:
-        p_in, p_out, p_cw, p_cr = pricing
+        p_in, p_out, p_cw, p_cr = pricing  # $ per 1K tokens
         cost = (
-            input_tokens * p_in
-            + output_tokens * p_out
-            + cache_write * p_cw
-            + cache_read * p_cr
-        ) / 1.0  # already per-token
+            input_tokens * p_in + output_tokens * p_out + cache_write * p_cw + cache_read * p_cr
+        ) / 1000.0
         if cost > 0:
             LLM_COST_USD_TOTAL.labels(provider, model, operation).inc(cost)
 
@@ -164,8 +161,12 @@ def llm_call_timer(provider: str, model: str, operation: str):
         elapsed = time.monotonic() - started
         try:
             record_llm_call(
-                provider=provider, model=model, operation=operation,
-                usage=ctx.get("usage"), duration_seconds=elapsed, status="error",
+                provider=provider,
+                model=model,
+                operation=operation,
+                usage=ctx.get("usage"),
+                duration_seconds=elapsed,
+                status="error",
             )
         except Exception as metric_err:
             logger.debug(f"metric record failed: {metric_err}")
@@ -174,8 +175,12 @@ def llm_call_timer(provider: str, model: str, operation: str):
         elapsed = time.monotonic() - started
         try:
             record_llm_call(
-                provider=provider, model=model, operation=operation,
-                usage=ctx.get("usage"), duration_seconds=elapsed, status=ctx.get("status", "success"),
+                provider=provider,
+                model=model,
+                operation=operation,
+                usage=ctx.get("usage"),
+                duration_seconds=elapsed,
+                status=ctx.get("status", "success"),
             )
         except Exception as metric_err:
             logger.debug(f"metric record failed: {metric_err}")

@@ -18,6 +18,7 @@ from src.domain.entities.wallet import TransactionType, TransactionStatus
 
 class WalletModel(Base):
     """Per-user virtual cash wallet."""
+
     __tablename__ = "wallets"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -26,7 +27,9 @@ class WalletModel(Base):
     total_deposited = Column(Numeric(18, 2), nullable=False, default=0)
     total_withdrawn = Column(Numeric(18, 2), nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
 
     def __repr__(self):
         return f"<WalletModel(id={self.id}, user_id={self.user_id}, balance={self.balance})>"
@@ -34,6 +37,7 @@ class WalletModel(Base):
 
 class TransactionModel(Base):
     """Ledger of all wallet movements (deposits, withdrawals, trades, fees, dividends)."""
+
     __tablename__ = "wallet_transactions"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -48,7 +52,9 @@ class TransactionModel(Base):
     status = Column(SQLEnum(TransactionStatus), nullable=False, default=TransactionStatus.COMPLETED)
     description = Column(String(500), nullable=True)
     reference_id = Column(String(64), nullable=True, unique=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    created_at = Column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
 
     __table_args__ = (
         Index("idx_transaction_user_type", "user_id", "transaction_type"),
@@ -56,11 +62,14 @@ class TransactionModel(Base):
     )
 
     def __repr__(self):
-        return f"<TransactionModel(id={self.id}, type={self.transaction_type}, amount={self.amount})>"
+        return (
+            f"<TransactionModel(id={self.id}, type={self.transaction_type}, amount={self.amount})>"
+        )
 
 
 class PositionModel(Base):
     """Open stock position (shares currently held by a user)."""
+
     __tablename__ = "positions"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -72,7 +81,9 @@ class PositionModel(Base):
     average_cost = Column(Numeric(18, 4), nullable=False)
     current_price = Column(Numeric(18, 4), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
 
     __table_args__ = (
         UniqueConstraint("user_id", "stock_id", name="uq_position_user_stock"),
@@ -85,6 +96,7 @@ class PositionModel(Base):
 
 class PortfolioSnapshotModel(Base):
     """Daily snapshot of total portfolio value for historical tracking."""
+
     __tablename__ = "portfolio_snapshots"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -95,9 +107,7 @@ class PortfolioSnapshotModel(Base):
     positions_value = Column(Numeric(18, 2), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-    __table_args__ = (
-        Index("idx_snapshot_user_date", "user_id", "date"),
-    )
+    __table_args__ = (Index("idx_snapshot_user_date", "user_id", "date"),)
 
     def __repr__(self):
         return f"<PortfolioSnapshotModel(user_id={self.user_id}, date={self.date}, total={self.total_value})>"

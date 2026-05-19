@@ -10,6 +10,7 @@ from src.application.dtos.recommendation import RecommendationResponse
 
 class AutomationStatus(BaseModel):
     """Status of background automation tasks"""
+
     auto_analysis_started: bool = False
     analysis_pending: bool = False
     message: Optional[str] = None
@@ -17,6 +18,7 @@ class AutomationStatus(BaseModel):
 
 class StockDetailResponse(BaseModel):
     """Complete stock detail with real-time data, analysis, and recommendation"""
+
     stock: StockResponse
     current_price: Optional[StockPriceResponse] = None  # May be None if price data unavailable
     price_change_24h: Optional[Decimal] = None
@@ -33,9 +35,9 @@ class StockDetailResponse(BaseModel):
 
 class StockSearchDetailRequest(BaseModel):
     """Stock search with detail request"""
+
     symbol: str
     include_analysis: bool = True
     include_recommendation: bool = True
     include_history: bool = True
     history_period: str = "1mo"  # 1d, 5d, 1mo, 3mo, 6mo, 1y
-

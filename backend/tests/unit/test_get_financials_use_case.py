@@ -9,7 +9,9 @@ from src.domain.entities.financials import Financials, FinancialStatement
 def _make_financials() -> Financials:
     return Financials(
         symbol="AAPL",
-        statements=[FinancialStatement(year=2023, revenue=383_000_000_000, free_cash_flow=99_000_000_000)],
+        statements=[
+            FinancialStatement(year=2023, revenue=383_000_000_000, free_cash_flow=99_000_000_000)
+        ],
         updated_at=date(2026, 4, 24),
     )
 

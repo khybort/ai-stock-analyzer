@@ -6,6 +6,7 @@ from enum import Enum
 
 class ModelStatus(str, Enum):
     """Model status"""
+
     TRAINING = "training"
     READY = "ready"
     DEPLOYED = "deployed"
@@ -14,6 +15,7 @@ class ModelStatus(str, Enum):
 
 class ModelType(str, Enum):
     """Model type"""
+
     LLAMA2 = "llama2"
     LLAMA3 = "llama3"
     MISTRAL = "mistral"
@@ -22,7 +24,7 @@ class ModelType(str, Enum):
 
 class LLMModel:
     """Our own LLM model entity"""
-    
+
     def __init__(
         self,
         id: Optional[int],
@@ -46,26 +48,25 @@ class LLMModel:
         self.training_data_path = training_data_path
         self.created_at = created_at or datetime.utcnow()
         self.updated_at = updated_at or datetime.utcnow()
-    
+
     def deploy(self) -> None:
         """Deploy model"""
         if self.status != ModelStatus.READY:
             raise ValueError("Model must be ready before deployment")
         self.status = ModelStatus.DEPLOYED
         self.updated_at = datetime.utcnow()
-    
+
     def archive(self) -> None:
         """Archive model"""
         self.status = ModelStatus.ARCHIVED
         self.updated_at = datetime.utcnow()
-    
+
     def mark_ready(self) -> None:
         """Mark model as ready"""
         self.status = ModelStatus.READY
         self.updated_at = datetime.utcnow()
-    
+
     def update_metadata(self, metadata: Dict[str, Any]) -> None:
         """Update model metadata"""
         self.metadata.update(metadata)
         self.updated_at = datetime.utcnow()
-

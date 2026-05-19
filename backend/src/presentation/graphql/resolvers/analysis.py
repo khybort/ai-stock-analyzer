@@ -12,15 +12,22 @@ from src.domain.services.stock_analysis_service import StockAnalysisService
 from src.domain.entities.user_api_key import LLMProvider
 from src.application.use_cases.analyze_stock_use_case import AnalyzeStockUseCase
 from src.infrastructure.services.llm_rate_limiter import LLMRateLimiter
-from src.presentation.graphql.types.analysis import AnalysisType, AnalysisStatusEnum, AnalysisTypeEnum
-from src.presentation.graphql.inputs.analysis import CreateAnalysisInput, CreateAnalysisWithProviderInput
+from src.presentation.graphql.types.analysis import (
+    AnalysisType,
+    AnalysisStatusEnum,
+    AnalysisTypeEnum,
+)
+from src.presentation.graphql.inputs.analysis import (
+    CreateAnalysisInput,
+    CreateAnalysisWithProviderInput,
+)
 from src.presentation.graphql.middleware.auth import authenticate_graphql_request
 
 
 @strawberry.type
 class AnalysisResolver:
     """Analysis GraphQL resolver"""
-    
+
     @strawberry.field
     async def get_analysis(
         self,
@@ -31,18 +38,18 @@ class AnalysisResolver:
         current_user = await authenticate_graphql_request(info)
         if not current_user:
             raise ValueError("Authentication required")
-        
+
         db = info.context["db"]
         repo = AnalysisRepository(db)
         analysis = await repo.get_by_id(id)
-        
+
         if not analysis:
             return None
-        
+
         # Check ownership
         if analysis.user_id != current_user["user_id"]:
             raise ValueError("Not authorized to view this analysis")
-        
+
         return AnalysisType(
             id=analysis.id,
             stock_id=analysis.stock_id,
@@ -52,12 +59,12 @@ class AnalysisResolver:
             result=analysis.result,
             confidence=analysis.confidence,
             status=AnalysisStatusEnum(analysis.status.value),
-            provider=getattr(analysis, 'provider', None),
-            model_name=getattr(analysis, 'model_name', None),
+            provider=getattr(analysis, "provider", None),
+            model_name=getattr(analysis, "model_name", None),
             created_at=analysis.created_at,
             completed_at=analysis.completed_at,
         )
-    
+
     @strawberry.field
     async def list_analyses(
         self,
@@ -70,7 +77,7 @@ class AnalysisResolver:
         current_user = await authenticate_graphql_request(info)
         if not current_user:
             raise ValueError("Authentication required")
-        
+
         db = info.context["db"]
         repo = AnalysisRepository(db)
         analyses = await repo.get_by_user_id(
@@ -79,7 +86,7 @@ class AnalysisResolver:
             limit=limit or 10,
             offset=offset or 0,
         )
-        
+
         return [
             AnalysisType(
                 id=analysis.id,
@@ -90,14 +97,14 @@ class AnalysisResolver:
                 result=analysis.result,
                 confidence=analysis.confidence,
                 status=AnalysisStatusEnum(analysis.status.value),
-                provider=getattr(analysis, 'provider', None),
-                model_name=getattr(analysis, 'model_name', None),
+                provider=getattr(analysis, "provider", None),
+                model_name=getattr(analysis, "model_name", None),
                 created_at=analysis.created_at,
                 completed_at=analysis.completed_at,
             )
             for analysis in analyses
         ]
-    
+
     @strawberry.mutation
     async def create_analysis(
         self,
@@ -108,31 +115,31 @@ class AnalysisResolver:
         current_user = await authenticate_graphql_request(info)
         if not current_user:
             raise ValueError("Authentication required")
-        
+
         db = info.context["db"]
         user_id = current_user["user_id"]
-        
+
         analysis_repo = AnalysisRepository(db)
         stock_repo = StockRepository(db)
         api_key_repo = UserAPIKeyRepository(db)
         analysis_service = StockAnalysisService(analysis_repo)
-        
+
         use_case = AnalyzeStockUseCase(
             analysis_repository=analysis_repo,
             stock_repository=stock_repo,
             analysis_service=analysis_service,
             api_key_repository=api_key_repo,
         )
-        
+
         # Default provider: Anthropic (system key fallback)
         provider = LLMProvider.ANTHROPIC
-        
+
         # Rate limit check
         try:
             await LLMRateLimiter.check_rate_limit(user_id, provider, increment=False)
         except Exception as e:
             raise ValueError(f"Rate limit exceeded: {str(e)}")
-        
+
         analysis = await use_case.create_analysis(
             stock_id=input.stock_id,
             user_id=user_id,
@@ -141,7 +148,7 @@ class AnalysisResolver:
             provider=provider,
             model_name=None,
         )
-        
+
         return AnalysisType(
             id=analysis.id,
             stock_id=analysis.stock_id,
@@ -151,12 +158,12 @@ class AnalysisResolver:
             result=analysis.result,
             confidence=analysis.confidence,
             status=AnalysisStatusEnum(analysis.status.value),
-            provider=getattr(analysis, 'provider', None),
-            model_name=getattr(analysis, 'model_name', None),
+            provider=getattr(analysis, "provider", None),
+            model_name=getattr(analysis, "model_name", None),
             created_at=analysis.created_at,
             completed_at=analysis.completed_at,
         )
-    
+
     @strawberry.mutation
     async def create_analysis_with_provider(
         self,
@@ -167,31 +174,31 @@ class AnalysisResolver:
         current_user = await authenticate_graphql_request(info)
         if not current_user:
             raise ValueError("Authentication required")
-        
+
         db = info.context["db"]
         user_id = current_user["user_id"]
-        
+
         analysis_repo = AnalysisRepository(db)
         stock_repo = StockRepository(db)
         api_key_repo = UserAPIKeyRepository(db)
         analysis_service = StockAnalysisService(analysis_repo)
-        
+
         use_case = AnalyzeStockUseCase(
             analysis_repository=analysis_repo,
             stock_repository=stock_repo,
             analysis_service=analysis_service,
             api_key_repository=api_key_repo,
         )
-        
+
         # Determine provider (Anthropic is the default)
         provider = LLMProvider(input.provider) if input.provider else LLMProvider.ANTHROPIC
-        
+
         # Rate limit check
         try:
             await LLMRateLimiter.check_rate_limit(user_id, provider, increment=False)
         except Exception as e:
             raise ValueError(f"Rate limit exceeded: {str(e)}")
-        
+
         analysis = await use_case.create_analysis(
             stock_id=input.stock_id,
             user_id=user_id,
@@ -200,7 +207,7 @@ class AnalysisResolver:
             provider=provider,
             model_name=input.model_name,
         )
-        
+
         return AnalysisType(
             id=analysis.id,
             stock_id=analysis.stock_id,
@@ -210,12 +217,12 @@ class AnalysisResolver:
             result=analysis.result,
             confidence=analysis.confidence,
             status=AnalysisStatusEnum(analysis.status.value),
-            provider=getattr(analysis, 'provider', None),
-            model_name=getattr(analysis, 'model_name', None),
+            provider=getattr(analysis, "provider", None),
+            model_name=getattr(analysis, "model_name", None),
             created_at=analysis.created_at,
             completed_at=analysis.completed_at,
         )
-    
+
     @strawberry.subscription
     async def subscribe_analysis_updates(
         self,
@@ -226,4 +233,3 @@ class AnalysisResolver:
         # This will be implemented with WebSocket/SSE
         # For now, return a placeholder
         yield None
-

@@ -13,7 +13,11 @@ from src.application.dtos.auth import (
     RefreshTokenRequest,
     UserResponse,
 )
-from src.presentation.middleware.auth import create_access_token, create_refresh_token, get_current_user
+from src.presentation.middleware.auth import (
+    create_access_token,
+    create_refresh_token,
+    get_current_user,
+)
 from src.config import settings
 from typing import Optional
 
@@ -31,17 +35,17 @@ async def register(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Passwords do not match",
         )
-    
+
     user_repo = UserRepository(db)
     email_obj = Email(request.email)
-    
+
     # Check if user exists
     if await user_repo.exists(email_obj):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email already registered",
         )
-    
+
     # Create user
     password_obj = Password(request.password)
     user = User(
@@ -50,17 +54,19 @@ async def register(
         password_hash=password_obj.hashed_value,
         role=UserRole.FREE,
     )
-    
+
     created_user = await user_repo.create(user)
-    
+
     # Trigger user onboarding in background
     try:
         from src.infrastructure.scheduler.tasks import user_onboarding
+
         user_onboarding.delay(created_user.id)
     except Exception as e:
         import logging
+
         logging.getLogger(__name__).warning(f"User onboarding trigger failed: {e}")
-    
+
     return UserResponse(
         id=created_user.id,
         email=created_user.email,
@@ -89,17 +95,17 @@ async def login(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email and password are required",
         )
-    
+
     user_repo = UserRepository(db)
     email_obj = Email(email)
-    
+
     user = await user_repo.get_by_email(email_obj)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
-    
+
     # Verify password
     password_obj = Password(user.password_hash, is_hashed=True)
     if not password_obj.verify(pwd):
@@ -107,7 +113,7 @@ async def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
-    
+
     # Create tokens (sub must be string for JWT)
     access_token = create_access_token(
         data={"sub": str(user.id), "role": user.role.value},
@@ -115,7 +121,7 @@ async def login(
     refresh_token = create_refresh_token(
         data={"sub": str(user.id), "role": user.role.value},
     )
-    
+
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
@@ -132,23 +138,23 @@ async def login(
 async def refresh_token(request: RefreshTokenRequest):
     """Refresh access token"""
     from jose import JWTError, jwt
-    
+
     try:
         payload = jwt.decode(
             request.refresh_token,
             settings.JWT_SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM],
         )
-        
+
         if payload.get("type") != "refresh":
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid token type",
             )
-        
+
         user_id = payload.get("sub")
         role = payload.get("role", "free")
-        
+
         # Create new tokens (sub must be string for JWT)
         access_token = create_access_token(
             data={"sub": str(user_id), "role": role},
@@ -156,7 +162,7 @@ async def refresh_token(request: RefreshTokenRequest):
         refresh_token = create_refresh_token(
             data={"sub": str(user_id), "role": role},
         )
-        
+
         return TokenResponse(
             access_token=access_token,
             refresh_token=refresh_token,
@@ -177,16 +183,15 @@ async def get_current_user_info(
     """Get current user information"""
     user_repo = UserRepository(db)
     user = await user_repo.get_by_id(current_user["user_id"])
-    
+
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
-    
+
     return UserResponse(
         id=user.id,
         email=user.email,
         role=user.role.value,
     )
-

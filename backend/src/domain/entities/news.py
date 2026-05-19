@@ -66,8 +66,12 @@ class NewsArticle:
             "published_at": self.published_at.isoformat() if self.published_at else None,
             "summary": self.summary,
             "sentiment": self.sentiment.value,
-            "sentiment_score": float(self.sentiment_score) if self.sentiment_score is not None else None,
-            "relevance_score": float(self.relevance_score) if self.relevance_score is not None else None,
+            "sentiment_score": float(self.sentiment_score)
+            if self.sentiment_score is not None
+            else None,
+            "relevance_score": float(self.relevance_score)
+            if self.relevance_score is not None
+            else None,
             "raw_provider": self.raw_provider,
             "fetched_at": self.fetched_at.isoformat() if self.fetched_at else None,
         }

@@ -14,7 +14,10 @@ import uuid
 from src.infrastructure.database.base import get_db
 from src.presentation.middleware.auth import get_current_user
 from src.infrastructure.database.models.wallet import (
-    WalletModel, TransactionModel, PositionModel, PortfolioSnapshotModel
+    WalletModel,
+    TransactionModel,
+    PositionModel,
+    PortfolioSnapshotModel,
 )
 from src.infrastructure.database.models.stock import StockModel
 from src.infrastructure.database.models.user import UserModel
@@ -41,12 +44,11 @@ async def get_weekly_deposits(db: AsyncSession, user_id: int) -> Decimal:
     """Get total deposits in the last 7 days"""
     week_ago = datetime.utcnow() - timedelta(days=7)
     result = await db.execute(
-        select(func.coalesce(func.sum(TransactionModel.amount), 0))
-        .where(
+        select(func.coalesce(func.sum(TransactionModel.amount), 0)).where(
             and_(
                 TransactionModel.user_id == user_id,
                 TransactionModel.transaction_type == TransactionType.DEPOSIT,
-                TransactionModel.created_at >= week_ago
+                TransactionModel.created_at >= week_ago,
             )
         )
     )
@@ -63,8 +65,8 @@ class TradeRequest(BaseModel):
     shares: Decimal = Field(..., gt=0)
     order_type: str = Field(default="market", pattern="^(market|limit)$")
     limit_price: Optional[Decimal] = None
-    
-    @field_validator('shares', mode='before')
+
+    @field_validator("shares", mode="before")
     @classmethod
     def parse_shares(cls, v):
         if isinstance(v, (int, float)):
@@ -144,29 +146,26 @@ class TradeResponse(BaseModel):
 
 # Helper function to get or create wallet
 async def get_or_create_wallet(db: AsyncSession, user_id: int) -> WalletModel:
-    result = await db.execute(
-        select(WalletModel).where(WalletModel.user_id == user_id)
-    )
+    result = await db.execute(select(WalletModel).where(WalletModel.user_id == user_id))
     wallet = result.scalar_one_or_none()
-    
+
     if not wallet:
         wallet = WalletModel(
             user_id=user_id,
             balance=Decimal("100000.00"),  # Start with $100k virtual money
-            total_deposited=Decimal("100000.00")
+            total_deposited=Decimal("100000.00"),
         )
         db.add(wallet)
         await db.commit()
         await db.refresh(wallet)
-    
+
     return wallet
 
 
 # Endpoints
 @router.get("", response_model=WalletResponse)
 async def get_wallet(
-    current_user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     """Get user's wallet with weekly deposit info"""
     user_id = current_user["user_id"]
@@ -190,7 +189,7 @@ async def get_wallet(
         created_at=wallet.created_at,
         weekly_deposit_used=weekly_used,
         weekly_deposit_remaining=weekly_remaining,
-        is_admin=admin
+        is_admin=admin,
     )
 
 
@@ -198,7 +197,7 @@ async def get_wallet(
 async def deposit(
     request: DepositRequest,
     current_user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Deposit virtual money into wallet (weekly limit: $10k for users, unlimited for admins)"""
     user_id = current_user["user_id"]
@@ -215,7 +214,7 @@ async def deposit(
         if request.amount > weekly_remaining:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Weekly deposit limit exceeded. You can deposit up to ${weekly_remaining:.2f} this week (limit: ${WEEKLY_DEPOSIT_LIMIT})"
+                detail=f"Weekly deposit limit exceeded. You can deposit up to ${weekly_remaining:.2f} this week (limit: ${WEEKLY_DEPOSIT_LIMIT})",
             )
 
     # Update wallet
@@ -230,7 +229,7 @@ async def deposit(
         amount=request.amount,
         status=TransactionStatus.COMPLETED,
         description=f"Deposited ${request.amount}",
-        reference_id=str(uuid.uuid4())
+        reference_id=str(uuid.uuid4()),
     )
     db.add(transaction)
 
@@ -249,7 +248,7 @@ async def deposit(
         created_at=wallet.created_at,
         weekly_deposit_used=weekly_used,
         weekly_deposit_remaining=weekly_remaining,
-        is_admin=admin
+        is_admin=admin,
     )
 
 
@@ -257,52 +256,54 @@ async def deposit(
 async def buy_stock(
     request: TradeRequest,
     current_user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Buy stock with virtual money"""
     user_id = current_user["user_id"]
     wallet = await get_or_create_wallet(db, user_id)
-    
+
     # Get current stock price
     yahoo_client = get_stock_data_client()
     price_data = await yahoo_client.get_current_price(request.stock_symbol)
-    
+
     if not price_data:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Could not get price for {request.stock_symbol}"
+            detail=f"Could not get price for {request.stock_symbol}",
         )
-    
+
     current_price = Decimal(str(price_data["price"]))
     total_cost = current_price * request.shares
-    
+
     # Check balance
     if wallet.balance < total_cost:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Insufficient balance. Need ${total_cost}, have ${wallet.balance}"
+            detail=f"Insufficient balance. Need ${total_cost}, have ${wallet.balance}",
         )
-    
+
     # Get or create stock in database
     result = await db.execute(
         select(StockModel).where(StockModel.symbol == request.stock_symbol.upper())
     )
     stock = result.scalar_one_or_none()
-    
+
     if not stock:
         # Create stock
         stock_info = await yahoo_client.get_stock_info(request.stock_symbol)
         stock = StockModel(
             symbol=request.stock_symbol.upper(),
-            name=stock_info.get("name", request.stock_symbol) if stock_info else request.stock_symbol,
-            exchange=stock_info.get("exchange", "") if stock_info else ""
+            name=stock_info.get("name", request.stock_symbol)
+            if stock_info
+            else request.stock_symbol,
+            exchange=stock_info.get("exchange", "") if stock_info else "",
         )
         db.add(stock)
         await db.flush()
-    
+
     # Update wallet
     wallet.balance -= total_cost
-    
+
     # Create transaction
     transaction = TransactionModel(
         wallet_id=wallet.id,
@@ -315,10 +316,10 @@ async def buy_stock(
         price_per_share=current_price,
         status=TransactionStatus.COMPLETED,
         description=f"Bought {request.shares} shares of {stock.symbol} at ${current_price}",
-        reference_id=str(uuid.uuid4())
+        reference_id=str(uuid.uuid4()),
     )
     db.add(transaction)
-    
+
     # Update or create position
     result = await db.execute(
         select(PositionModel).where(
@@ -326,11 +327,13 @@ async def buy_stock(
         )
     )
     position = result.scalar_one_or_none()
-    
+
     if position:
         # Update existing position with weighted average cost
         total_shares = position.shares + request.shares
-        total_cost_basis = (position.shares * position.average_cost) + (request.shares * current_price)
+        total_cost_basis = (position.shares * position.average_cost) + (
+            request.shares * current_price
+        )
         position.average_cost = total_cost_basis / total_shares
         position.shares = total_shares
     else:
@@ -341,20 +344,20 @@ async def buy_stock(
             stock_symbol=stock.symbol,
             stock_name=stock.name,
             shares=request.shares,
-            average_cost=current_price
+            average_cost=current_price,
         )
         db.add(position)
-    
+
     await db.commit()
     await db.refresh(wallet)
-    
+
     return TradeResponse(
         success=True,
         transaction_id=transaction.id,
         message=f"Successfully bought {request.shares} shares of {stock.symbol}",
         executed_price=current_price,
         total_amount=total_cost,
-        new_balance=wallet.balance
+        new_balance=wallet.balance,
     )
 
 
@@ -362,51 +365,51 @@ async def buy_stock(
 async def sell_stock(
     request: TradeRequest,
     current_user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Sell stock"""
     user_id = current_user["user_id"]
     wallet = await get_or_create_wallet(db, user_id)
-    
+
     # Check if user has the position
     result = await db.execute(
         select(PositionModel).where(
             and_(
                 PositionModel.user_id == user_id,
-                PositionModel.stock_symbol == request.stock_symbol.upper()
+                PositionModel.stock_symbol == request.stock_symbol.upper(),
             )
         )
     )
     position = result.scalar_one_or_none()
-    
+
     if not position:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"You don't own any {request.stock_symbol}"
+            detail=f"You don't own any {request.stock_symbol}",
         )
-    
+
     if position.shares < request.shares:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Not enough shares. You own {position.shares}, trying to sell {request.shares}"
+            detail=f"Not enough shares. You own {position.shares}, trying to sell {request.shares}",
         )
-    
+
     # Get current price
     yahoo_client = get_stock_data_client()
     price_data = await yahoo_client.get_current_price(request.stock_symbol)
-    
+
     if not price_data:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Could not get price for {request.stock_symbol}"
+            detail=f"Could not get price for {request.stock_symbol}",
         )
-    
+
     current_price = Decimal(str(price_data["price"]))
     total_proceeds = current_price * request.shares
-    
+
     # Update wallet
     wallet.balance += total_proceeds
-    
+
     # Create transaction
     transaction = TransactionModel(
         wallet_id=wallet.id,
@@ -419,75 +422,74 @@ async def sell_stock(
         price_per_share=current_price,
         status=TransactionStatus.COMPLETED,
         description=f"Sold {request.shares} shares of {position.stock_symbol} at ${current_price}",
-        reference_id=str(uuid.uuid4())
+        reference_id=str(uuid.uuid4()),
     )
     db.add(transaction)
-    
+
     # Update position
     position.shares -= request.shares
-    
+
     # Delete position if no shares left
     if position.shares <= 0:
         await db.delete(position)
-    
+
     await db.commit()
     await db.refresh(wallet)
-    
+
     return TradeResponse(
         success=True,
         transaction_id=transaction.id,
         message=f"Successfully sold {request.shares} shares of {position.stock_symbol}",
         executed_price=current_price,
         total_amount=total_proceeds,
-        new_balance=wallet.balance
+        new_balance=wallet.balance,
     )
 
 
 @router.get("/positions", response_model=List[PositionResponse])
 async def get_positions(
-    current_user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     """Get all positions with current prices"""
     user_id = current_user["user_id"]
-    
-    result = await db.execute(
-        select(PositionModel).where(PositionModel.user_id == user_id)
-    )
+
+    result = await db.execute(select(PositionModel).where(PositionModel.user_id == user_id))
     positions = result.scalars().all()
-    
+
     yahoo_client = get_stock_data_client()
     responses = []
-    
+
     for pos in positions:
         # Get current price
         price_data = await yahoo_client.get_current_price(pos.stock_symbol)
         current_price = Decimal(str(price_data["price"])) if price_data else None
-        
+
         current_value = None
         unrealized_pnl = None
         unrealized_pnl_percent = None
-        
+
         if current_price:
             current_value = pos.shares * current_price
             cost_basis = pos.shares * pos.average_cost
             unrealized_pnl = current_value - cost_basis
             if cost_basis > 0:
                 unrealized_pnl_percent = (unrealized_pnl / cost_basis) * 100
-        
-        responses.append(PositionResponse(
-            id=pos.id,
-            stock_symbol=pos.stock_symbol,
-            stock_name=pos.stock_name,
-            shares=pos.shares,
-            average_cost=pos.average_cost,
-            current_price=current_price,
-            current_value=current_value,
-            unrealized_pnl=unrealized_pnl,
-            unrealized_pnl_percent=unrealized_pnl_percent,
-            updated_at=pos.updated_at
-        ))
-    
+
+        responses.append(
+            PositionResponse(
+                id=pos.id,
+                stock_symbol=pos.stock_symbol,
+                stock_name=pos.stock_name,
+                shares=pos.shares,
+                average_cost=pos.average_cost,
+                current_price=current_price,
+                current_value=current_value,
+                unrealized_pnl=unrealized_pnl,
+                unrealized_pnl_percent=unrealized_pnl_percent,
+                updated_at=pos.updated_at,
+            )
+        )
+
     return responses
 
 
@@ -497,21 +499,21 @@ async def get_transactions(
     offset: int = Query(default=0, ge=0),
     transaction_type: Optional[str] = None,
     current_user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
     """Get transaction history"""
     user_id = current_user["user_id"]
-    
+
     query = select(TransactionModel).where(TransactionModel.user_id == user_id)
-    
+
     if transaction_type:
         query = query.where(TransactionModel.transaction_type == transaction_type)
-    
+
     query = query.order_by(TransactionModel.created_at.desc()).limit(limit).offset(offset)
-    
+
     result = await db.execute(query)
     transactions = result.scalars().all()
-    
+
     return [
         TransactionResponse(
             id=t.id,
@@ -522,7 +524,7 @@ async def get_transactions(
             price_per_share=t.price_per_share,
             status=t.status.value,
             description=t.description,
-            created_at=t.created_at
+            created_at=t.created_at,
         )
         for t in transactions
     ]
@@ -530,26 +532,23 @@ async def get_transactions(
 
 @router.get("/portfolio/summary", response_model=PortfolioSummaryResponse)
 async def get_portfolio_summary(
-    current_user: dict = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
+    current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ):
     """Get portfolio summary with P&L calculations"""
     user_id = current_user["user_id"]
     wallet = await get_or_create_wallet(db, user_id)
-    
+
     # Get positions
-    result = await db.execute(
-        select(PositionModel).where(PositionModel.user_id == user_id)
-    )
+    result = await db.execute(select(PositionModel).where(PositionModel.user_id == user_id))
     positions = result.scalars().all()
-    
+
     yahoo_client = get_stock_data_client()
-    
+
     positions_value = Decimal("0")
     total_cost = Decimal("0")
     winning = 0
     losing = 0
-    
+
     for pos in positions:
         price_data = await yahoo_client.get_current_price(pos.stock_symbol)
         if price_data:
@@ -558,22 +557,22 @@ async def get_portfolio_summary(
             pos_cost = pos.shares * pos.average_cost
             positions_value += pos_value
             total_cost += pos_cost
-            
+
             if pos_value > pos_cost:
                 winning += 1
             else:
                 losing += 1
-    
+
     total_value = wallet.balance + positions_value
     total_pnl = positions_value - total_cost
     total_pnl_percent = (total_pnl / total_cost * 100) if total_cost > 0 else Decimal("0")
-    
+
     # Calculate best and worst performers
     best_performer = None
     worst_performer = None
     best_pnl_percent = Decimal("-999")
     worst_pnl_percent = Decimal("999")
-    
+
     position_performances = []
     for pos in positions:
         price_data = await yahoo_client.get_current_price(pos.stock_symbol)
@@ -581,40 +580,44 @@ async def get_portfolio_summary(
             current_price = Decimal(str(price_data["price"]))
             pos_cost = pos.shares * pos.average_cost
             pos_value = pos.shares * current_price
-            pnl_percent = ((pos_value - pos_cost) / pos_cost * 100) if pos_cost > 0 else Decimal("0")
-            
-            position_performances.append({
-                "symbol": pos.stock_symbol,
-                "pnl_percent": float(pnl_percent),
-                "pnl": float(pos_value - pos_cost),
-            })
-            
+            pnl_percent = (
+                ((pos_value - pos_cost) / pos_cost * 100) if pos_cost > 0 else Decimal("0")
+            )
+
+            position_performances.append(
+                {
+                    "symbol": pos.stock_symbol,
+                    "pnl_percent": float(pnl_percent),
+                    "pnl": float(pos_value - pos_cost),
+                }
+            )
+
             if pnl_percent > best_pnl_percent:
                 best_pnl_percent = pnl_percent
                 best_performer = pos.stock_symbol
             if pnl_percent < worst_pnl_percent:
                 worst_pnl_percent = pnl_percent
                 worst_performer = pos.stock_symbol
-    
+
     # Get daily/weekly/monthly/quarterly P&L from snapshots
     today = datetime.utcnow().date()
     week_ago = today - timedelta(days=7)
     month_ago = today - timedelta(days=30)
     quarter_ago = today - timedelta(days=90)
-    
+
     # Fetch snapshots for all periods
     result = await db.execute(
         select(PortfolioSnapshotModel)
         .where(
             and_(
                 PortfolioSnapshotModel.user_id == user_id,
-                func.date(PortfolioSnapshotModel.date) >= quarter_ago
+                func.date(PortfolioSnapshotModel.date) >= quarter_ago,
             )
         )
         .order_by(PortfolioSnapshotModel.date.desc())
     )
     all_snapshots = result.scalars().all()
-    
+
     daily_pnl = Decimal("0")
     weekly_pnl = Decimal("0")
     monthly_pnl = Decimal("0")
@@ -623,7 +626,7 @@ async def get_portfolio_summary(
     week_ago_value = total_value
     month_ago_value = total_value
     quarter_ago_value = total_value
-    
+
     if all_snapshots:
         # Get yesterday's snapshot (most recent before today)
         # Convert datetime to date for comparison
@@ -631,30 +634,34 @@ async def get_portfolio_summary(
         if yesterday_snapshot:
             yesterday_value = yesterday_snapshot.total_value
             daily_pnl = total_value - yesterday_value
-        
+
         # Get week ago snapshot
         week_snapshot = next((s for s in all_snapshots if s.date.date() <= week_ago), None)
         if week_snapshot:
             week_ago_value = week_snapshot.total_value
             weekly_pnl = total_value - week_ago_value
-        
+
         # Get month ago snapshot
         month_snapshot = next((s for s in all_snapshots if s.date.date() <= month_ago), None)
         if month_snapshot:
             month_ago_value = month_snapshot.total_value
             monthly_pnl = total_value - month_ago_value
-        
+
         # Get quarter ago snapshot
         quarter_snapshot = next((s for s in all_snapshots if s.date.date() <= quarter_ago), None)
         if quarter_snapshot:
             quarter_ago_value = quarter_snapshot.total_value
             quarterly_pnl = total_value - quarter_ago_value
-    
+
     daily_pnl_percent = (daily_pnl / yesterday_value * 100) if yesterday_value > 0 else Decimal("0")
     weekly_pnl_percent = (weekly_pnl / week_ago_value * 100) if week_ago_value > 0 else Decimal("0")
-    monthly_pnl_percent = (monthly_pnl / month_ago_value * 100) if month_ago_value > 0 else Decimal("0")
-    quarterly_pnl_percent = (quarterly_pnl / quarter_ago_value * 100) if quarter_ago_value > 0 else Decimal("0")
-    
+    monthly_pnl_percent = (
+        (monthly_pnl / month_ago_value * 100) if month_ago_value > 0 else Decimal("0")
+    )
+    quarterly_pnl_percent = (
+        (quarterly_pnl / quarter_ago_value * 100) if quarter_ago_value > 0 else Decimal("0")
+    )
+
     # Create snapshot for today if doesn't exist
     # Use date range for comparison (start of day to end of day)
     today_start = datetime.combine(today, datetime.min.time())
@@ -664,7 +671,7 @@ async def get_portfolio_summary(
             and_(
                 PortfolioSnapshotModel.user_id == user_id,
                 PortfolioSnapshotModel.date >= today_start,
-                PortfolioSnapshotModel.date <= today_end
+                PortfolioSnapshotModel.date <= today_end,
             )
         )
     )
@@ -678,7 +685,7 @@ async def get_portfolio_summary(
         )
         db.add(snapshot)
         await db.commit()
-    
+
     return PortfolioSummaryResponse(
         total_value=total_value,
         cash_balance=wallet.balance,
@@ -699,7 +706,7 @@ async def get_portfolio_summary(
         best_performer=best_performer,
         worst_performer=worst_performer,
         best_performer_pnl_percent=best_pnl_percent if best_performer else None,
-        worst_performer_pnl_percent=worst_pnl_percent if worst_performer else None
+        worst_performer_pnl_percent=worst_pnl_percent if worst_performer else None,
     )
 
 
@@ -780,7 +787,7 @@ async def get_portfolio_analytics(
         total_cost += cost
         total_value_now += current_value
         position_values.append(current_value)
-        total_unrealized_pct += (current_value - cost)
+        total_unrealized_pct += current_value - cost
 
         sector = (stock.sector if stock and stock.sector else "Other") or "Other"
         sector_buckets[sector] = sector_buckets.get(sector, Decimal("0")) + current_value
@@ -799,9 +806,7 @@ async def get_portfolio_analytics(
             )
 
     # Diversification: Herfindahl-Hirschman index normalized to 0-10 (higher = more diversified)
-    weights = [
-        float(v / total_value_now) for v in position_values if total_value_now > 0
-    ]
+    weights = [float(v / total_value_now) for v in position_values if total_value_now > 0]
     hhi = sum(w * w for w in weights) if weights else 1.0
     diversification_index = round(max(0.0, min(10.0, (1 - hhi) * 10)), 2)
 
@@ -835,4 +840,3 @@ async def get_portfolio_analytics(
         diversification_index=diversification_index,
         positions_count=len(position_values),
     )
-

@@ -9,6 +9,7 @@ import strawberry
 
 class ScheduleFrequencyEnum(str, Enum):
     """Schedule frequency enum"""
+
     HOURLY = "hourly"
     DAILY = "daily"
     WEEKLY = "weekly"
@@ -17,6 +18,7 @@ class ScheduleFrequencyEnum(str, Enum):
 
 class ScheduleStatusEnum(str, Enum):
     """Schedule status enum"""
+
     ACTIVE = "active"
     INACTIVE = "inactive"
     PAUSED = "paused"
@@ -30,6 +32,7 @@ ScheduleStatusEnum = strawberry.enum(ScheduleStatusEnum)
 @strawberry.type
 class ScheduleType:
     """Schedule GraphQL type"""
+
     id: int
     user_id: int
     stock_id: int
@@ -40,4 +43,3 @@ class ScheduleType:
     last_run_at: Optional[datetime] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
-

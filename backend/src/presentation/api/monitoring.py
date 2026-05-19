@@ -20,14 +20,16 @@ router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
 @router.get("/logs", response_model=List[Dict[str, Any]])
 async def get_logs(
     service: Optional[str] = Query(None, description="Filter by service name"),
-    level: Optional[str] = Query(None, description="Filter by log level (INFO, WARNING, ERROR, DEBUG)"),
+    level: Optional[str] = Query(
+        None, description="Filter by log level (INFO, WARNING, ERROR, DEBUG)"
+    ),
     limit: int = Query(100, ge=1, le=1000, description="Maximum number of logs"),
     hours: int = Query(1, ge=1, le=168, description="Hours to look back"),
     current_user: dict = Depends(require_admin),
 ):
     """
     Get logs from Loki
-    
+
     Admin only endpoint for viewing system logs
     """
     try:
@@ -63,7 +65,7 @@ async def get_error_logs(
 ):
     """
     Get error logs from Loki
-    
+
     Admin only endpoint for viewing error logs
     """
     try:
@@ -90,7 +92,7 @@ async def get_alert_logs(
 ):
     """
     Get alert logs from Loki
-    
+
     Admin only endpoint for viewing alert logs
     """
     try:
@@ -118,7 +120,7 @@ async def query_logs(
 ):
     """
     Execute custom LogQL query
-    
+
     Admin only endpoint for advanced log querying
     """
     try:
@@ -143,19 +145,19 @@ async def get_services(
 ):
     """
     Get list of available services in logs
-    
+
     Admin only endpoint
     """
     try:
         # Query for distinct services
         query = '{service=~".+"}'
         logs = await loki_client.query_logs(query, limit=1000)
-        
+
         services = set()
         for log in logs:
             if "service" in log.get("labels", {}):
                 services.add(log["labels"]["service"])
-        
+
         return sorted(list(services))
     except Exception as e:
         logger.error(f"Error fetching services: {e}")
@@ -169,12 +171,12 @@ async def get_log_stats(
 ):
     """
     Get log statistics
-    
+
     Admin only endpoint for log analytics
     """
     try:
         start_time = datetime.utcnow() - timedelta(hours=hours)
-        
+
         # Get counts by level
         error_logs = await loki_client.get_error_logs(limit=1000, hours=hours)
         warning_logs = await loki_client.query_logs(
@@ -188,7 +190,7 @@ async def get_log_stats(
             start_time=start_time,
         )
         alert_logs = await loki_client.get_alert_logs(limit=1000, hours=hours)
-        
+
         return {
             "total_errors": len(error_logs),
             "total_warnings": len(warning_logs),
@@ -203,4 +205,3 @@ async def get_log_stats(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to fetch stats: {str(e)}",
         )
-

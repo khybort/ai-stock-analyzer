@@ -38,33 +38,32 @@ async def add_to_watchlist(
     user_id = current_user["user_id"]
     watchlist_repo = WatchlistRepository(db)
     stock_repo = StockRepository(db)
-    
+
     # Verify stock exists
     stock = await stock_repo.get_by_id(request.stock_id)
     if not stock:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Stock with id {request.stock_id} not found"
+            detail=f"Stock with id {request.stock_id} not found",
         )
-    
+
     # Check if already in watchlist
     existing = await watchlist_repo.get_by_user_and_stock(user_id, request.stock_id)
     if existing:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Stock is already in watchlist"
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Stock is already in watchlist"
         )
-    
+
     # Create watchlist entry
     watchlist = Watchlist(
         id=None,
         user_id=user_id,
         stock_id=request.stock_id,
     )
-    
+
     created = await watchlist_repo.create(watchlist)
     await db.commit()
-    
+
     return WatchlistResponse(
         id=created.id,
         user_id=created.user_id,
@@ -84,19 +83,18 @@ async def remove_from_watchlist(
     """Remove a stock from user's watchlist"""
     user_id = current_user["user_id"]
     watchlist_repo = WatchlistRepository(db)
-    
+
     # Check if exists
     watchlist = await watchlist_repo.get_by_user_and_stock(user_id, stock_id)
     if not watchlist:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Stock not found in watchlist"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Stock not found in watchlist"
         )
-    
+
     # Delete
     await watchlist_repo.delete(watchlist.id)
     await db.commit()
-    
+
     return None
 
 
@@ -111,22 +109,24 @@ async def get_watchlist(
     user_id = current_user["user_id"]
     watchlist_repo = WatchlistRepository(db)
     stock_repo = StockRepository(db)
-    
+
     watchlist_entries = await watchlist_repo.get_by_user_id(user_id, limit, offset)
-    
+
     # Enrich with stock information
     result = []
     for entry in watchlist_entries:
         stock = await stock_repo.get_by_id(entry.stock_id)
-        result.append(WatchlistResponse(
-            id=entry.id,
-            user_id=entry.user_id,
-            stock_id=entry.stock_id,
-            stock_symbol=stock.symbol if stock else None,
-            stock_name=stock.name if stock else None,
-            created_at=entry.created_at.isoformat(),
-        ))
-    
+        result.append(
+            WatchlistResponse(
+                id=entry.id,
+                user_id=entry.user_id,
+                stock_id=entry.stock_id,
+                stock_symbol=stock.symbol if stock else None,
+                stock_name=stock.name if stock else None,
+                created_at=entry.created_at.isoformat(),
+            )
+        )
+
     return result
 
 
@@ -139,13 +139,10 @@ async def check_watchlist(
     """Check if a stock is in user's watchlist"""
     user_id = current_user["user_id"]
     watchlist_repo = WatchlistRepository(db)
-    
+
     exists = await watchlist_repo.exists(user_id, stock_id)
-    
-    return {
-        "stock_id": stock_id,
-        "in_watchlist": exists
-    }
+
+    return {"stock_id": stock_id, "in_watchlist": exists}
 
 
 @router.get("/count")
@@ -156,10 +153,7 @@ async def get_watchlist_count(
     """Get count of stocks in user's watchlist"""
     user_id = current_user["user_id"]
     watchlist_repo = WatchlistRepository(db)
-    
-    count = await watchlist_repo.count_by_user(user_id)
-    
-    return {
-        "count": count
-    }
 
+    count = await watchlist_repo.count_by_user(user_id)
+
+    return {"count": count}

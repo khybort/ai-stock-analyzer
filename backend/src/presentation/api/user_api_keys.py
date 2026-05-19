@@ -19,6 +19,7 @@ router = APIRouter()
 
 class GeminiModelInfo(BaseModel):
     """Gemini model information"""
+
     name: str
     display_name: str
     description: str
@@ -36,21 +37,21 @@ async def create_api_key(
     """Create a new API key for user"""
     user_id = current_user["user_id"]
     repo = UserAPIKeyRepository(db)
-    
+
     # Check if key already exists for this provider
     existing = await repo.get_by_user_and_provider(
         user_id=user_id,
         provider=LLMProvider(request.provider),
     )
-    
+
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"API key already exists for provider {request.provider}",
         )
-    
+
     api_key_value = request.api_key
-    
+
     # For Gemini, if no model_name provided, fetch available models and use default
     model_name = request.model_name
     if request.provider == "gemini" and not model_name:
@@ -64,7 +65,7 @@ async def create_api_key(
         except:
             # Fallback to default
             model_name = "gemini-1.5-flash"
-    
+
     api_key = UserAPIKey(
         id=None,
         user_id=user_id,
@@ -73,9 +74,9 @@ async def create_api_key(
         is_active=True,
         model_name=model_name,
     )
-    
+
     created = await repo.create(api_key)
-    
+
     return APIKeyResponse(
         id=created.id,
         user_id=created.user_id,
@@ -93,9 +94,9 @@ async def get_user_api_keys(
     """Get all API keys for current user"""
     user_id = current_user["user_id"]
     repo = UserAPIKeyRepository(db)
-    
+
     keys = await repo.get_all_by_user(user_id)
-    
+
     return [
         APIKeyResponse(
             id=key.id,
@@ -118,34 +119,34 @@ async def update_api_key(
     """Update API key"""
     user_id = current_user["user_id"]
     repo = UserAPIKeyRepository(db)
-    
+
     api_key = await repo.get_by_id(key_id)
     if not api_key:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="API key not found",
         )
-    
+
     if api_key.user_id != user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to update this API key",
         )
-    
+
     if request.api_key:
         api_key.update_key(request.api_key)
-    
+
     if request.is_active is not None:
         if request.is_active:
             api_key.activate()
         else:
             api_key.deactivate()
-    
+
     if request.model_name is not None:
         api_key.model_name = request.model_name
-    
+
     updated = await repo.update(api_key)
-    
+
     return APIKeyResponse(
         id=updated.id,
         user_id=updated.user_id,
@@ -164,20 +165,20 @@ async def delete_api_key(
     """Delete API key"""
     user_id = current_user["user_id"]
     repo = UserAPIKeyRepository(db)
-    
+
     api_key = await repo.get_by_id(key_id)
     if not api_key:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="API key not found",
         )
-    
+
     if api_key.user_id != user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to delete this API key",
         )
-    
+
     await repo.delete(key_id)
 
 
@@ -188,25 +189,25 @@ async def get_gemini_models(
 ):
     """
     Get available Gemini models dynamically from Google API
-    
+
     Requires a valid Gemini API key to be configured.
     Returns list of all available models that support generateContent.
     """
     user_id = current_user["user_id"]
     repo = UserAPIKeyRepository(db)
-    
+
     # Get user's Gemini API key
     gemini_key = await repo.get_by_user_and_provider(
         user_id=user_id,
         provider=LLMProvider.GEMINI,
     )
-    
+
     if not gemini_key:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Gemini API key not found. Please add a Gemini API key first.",
         )
-    
+
     try:
         # Decrypt API key (repository handles this)
         models = GeminiClient.list_available_models(gemini_key.api_key)
@@ -216,4 +217,3 @@ async def get_gemini_models(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to fetch Gemini models: {str(e)}",
         )
-

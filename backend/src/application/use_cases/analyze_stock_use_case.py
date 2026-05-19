@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 class AnalyzeStockUseCase:
     """Use case for analyzing stocks"""
-    
+
     def __init__(
         self,
         analysis_repository: IAnalysisRepository,
@@ -31,7 +31,7 @@ class AnalyzeStockUseCase:
         self._stock_repository = stock_repository
         self._analysis_service = analysis_service
         self._api_key_repository = api_key_repository
-    
+
     async def create_analysis(
         self,
         stock_id: int,
@@ -46,17 +46,17 @@ class AnalyzeStockUseCase:
         stock = await self._stock_repository.get_by_id(stock_id)
         if not stock:
             raise ValueError(f"Stock with id {stock_id} not found")
-        
+
         # Check rate limit if provider is specified
         if provider:
             await LLMRateLimiter.check_rate_limit(user_id, provider)
-        
+
         # Create analysis entity
         analysis_type_enum = AnalysisType(analysis_type)
-        
+
         # Default prompt if not provided
         prompt = custom_prompt or self._get_default_prompt(analysis_type_enum)
-        
+
         analysis = Analysis(
             id=None,
             stock_id=stock_id,
@@ -65,10 +65,10 @@ class AnalyzeStockUseCase:
             prompt=prompt,
             status=AnalysisStatus.PENDING,
         )
-        
+
         # Save to repository
         created_analysis = await self._analysis_repository.create(analysis)
-        
+
         # Start analysis process if provider is specified
         if provider:
             await self._process_analysis_with_provider(
@@ -76,9 +76,9 @@ class AnalyzeStockUseCase:
                 provider=provider,
                 model_name=model_name,
             )
-        
+
         return created_analysis
-    
+
     async def _process_analysis_with_provider(
         self,
         analysis: Analysis,
@@ -90,7 +90,7 @@ class AnalyzeStockUseCase:
         stock = await self._stock_repository.get_by_id(analysis.stock_id)
         if not stock:
             return
-        
+
         # Get user API key if available; otherwise fall back to system Anthropic key.
         api_key = None
         if self._api_key_repository:
@@ -105,7 +105,9 @@ class AnalyzeStockUseCase:
             else:
                 # No user key — try other providers user owns, then fall back to
                 # system-default Anthropic (uses settings.ANTHROPIC_API_KEY).
-                logger.warning(f"No API key found for provider {provider}. Finding fallback provider...")
+                logger.warning(
+                    f"No API key found for provider {provider}. Finding fallback provider..."
+                )
                 provider_priority = [
                     LLMProvider.ANTHROPIC,
                     LLMProvider.OPENAI,
@@ -132,11 +134,11 @@ class AnalyzeStockUseCase:
                     # Final fallback: Anthropic with system key (factory reads settings).
                     provider = LLMProvider.ANTHROPIC
                     logger.info("No user API keys — using system Anthropic key")
-        
+
         # Mark as in progress
         analysis.mark_in_progress()
         await self._analysis_repository.update(analysis)
-        
+
         try:
             # Get stock price data
             price_data = await self._stock_repository.get_latest_price(analysis.stock_id)
@@ -148,7 +150,7 @@ class AnalyzeStockUseCase:
                 "sector": stock.sector,
                 "industry": stock.industry,
             }
-            
+
             # Get user risk profile to personalize analysis
             risk_profile_context = await self._get_user_risk_profile_context(analysis.user_id)
             if risk_profile_context:
@@ -160,7 +162,9 @@ class AnalyzeStockUseCase:
             # Get financials data
             financials_context = None
             try:
-                financials_use_case = GetFinancialsUseCase(cache=cache, client=SECFinancialsClient())
+                financials_use_case = GetFinancialsUseCase(
+                    cache=cache, client=SECFinancialsClient()
+                )
                 financials_result = await financials_use_case.execute(stock.symbol)
                 if financials_result:
                     financials_context = financials_result.to_dict()
@@ -178,7 +182,7 @@ class AnalyzeStockUseCase:
                     sentiment_data=sentiment_context,
                     financials_data=financials_context,
                 )
-            
+
             # Analyze with LLM
             result = await LLMFactory.analyze_with_provider(
                 provider=provider,
@@ -189,36 +193,36 @@ class AnalyzeStockUseCase:
                 model_name=model_name,
                 prompt=enhanced_prompt,
             )
-            
+
             # Calculate confidence
             confidence = self._analysis_service.calculate_confidence(
                 result,
                 analysis.analysis_type,
             )
-            
+
             # Complete analysis
             completed_analysis = await self.complete_analysis(analysis.id, result)
-            
+
             # Generate recommendation
             from src.infrastructure.services.recommendation_engine import RecommendationEngine
             from src.domain.services.recommendation_service import RecommendationService
-            
+
             recommendation_service = RecommendationService()
             engine = RecommendationEngine(
                 recommendation_repository=None,  # Will be injected
                 stock_repository=self._stock_repository,
                 recommendation_service=recommendation_service,
             )
-            
+
             # We need recommendation repository - this will be handled by Kafka event
             # For now, just complete the analysis
-            
+
             return completed_analysis
         except Exception as e:
             # Mark as failed
             await self.fail_analysis(analysis.id)
             raise
-    
+
     async def complete_analysis(
         self,
         analysis_id: int,
@@ -228,66 +232,75 @@ class AnalyzeStockUseCase:
         analysis = await self._analysis_repository.get_by_id(analysis_id)
         if not analysis:
             raise ValueError(f"Analysis with id {analysis_id} not found")
-        
+
         # Validate result
         if not self._analysis_service.validate_analysis_result(
             result,
             analysis.analysis_type,
         ):
             raise ValueError("Invalid analysis result structure")
-        
+
         # Calculate confidence
         confidence = self._analysis_service.calculate_confidence(
             result,
             analysis.analysis_type,
         )
-        
+
         # Complete analysis
         analysis.complete(result, confidence)
-        
+
         return await self._analysis_repository.update(analysis)
-    
+
     async def fail_analysis(self, analysis_id: int) -> Analysis:
         """Mark analysis as failed"""
         analysis = await self._analysis_repository.get_by_id(analysis_id)
         if not analysis:
             raise ValueError(f"Analysis with id {analysis_id} not found")
-        
+
         analysis.fail()
         return await self._analysis_repository.update(analysis)
-    
+
     async def _get_user_risk_profile_context(self, user_id: int) -> Optional[Dict[str, Any]]:
         """Get user risk profile context for personalized analysis"""
         try:
-            from src.infrastructure.database.repositories.risk_profile_repository import RiskProfileRepository
+            from src.infrastructure.database.repositories.risk_profile_repository import (
+                RiskProfileRepository,
+            )
             from src.infrastructure.database.base import AsyncSessionLocal
-            
+
             async with AsyncSessionLocal() as session:
                 risk_repo = RiskProfileRepository(session)
                 profile = await risk_repo.get_by_user_id(user_id)
-                
+
                 if not profile:
                     return None
-                
+
                 context = {
-                    "risk_tolerance": profile.risk_tolerance.value if profile.risk_tolerance else None,
-                    "investment_horizon": profile.investment_horizon.value if profile.investment_horizon else None,
+                    "risk_tolerance": profile.risk_tolerance.value
+                    if profile.risk_tolerance
+                    else None,
+                    "investment_horizon": profile.investment_horizon.value
+                    if profile.investment_horizon
+                    else None,
                     "income_level": profile.income_level.value if profile.income_level else None,
                     "preferred_sectors": profile.preferred_sectors,
                     "esg_preference": profile.esg_preference,
                     "dividend_preference": profile.dividend_preference,
-                    "max_loss_tolerance": float(profile.max_loss_tolerance) if profile.max_loss_tolerance else None,
+                    "max_loss_tolerance": float(profile.max_loss_tolerance)
+                    if profile.max_loss_tolerance
+                    else None,
                 }
-                
+
                 # Remove None values
                 return {k: v for k, v in context.items() if v is not None}
         except Exception as e:
             # Log but don't fail analysis if profile fetch fails
             import logging
+
             logger = logging.getLogger(__name__)
             logger.debug(f"Could not fetch risk profile for user {user_id}: {e}")
             return None
-    
+
     def _enhance_prompt_with_profile(
         self,
         base_prompt: str,
@@ -306,21 +319,29 @@ class AnalyzeStockUseCase:
             profile_parts.append(f"Investment horizon: {risk_profile['investment_horizon']}")
 
         if risk_profile.get("preferred_sectors"):
-            sectors = risk_profile['preferred_sectors']
+            sectors = risk_profile["preferred_sectors"]
             if sectors:
                 profile_parts.append(f"User prefers these sectors: {sectors}")
                 # Check if stock matches preferred sectors
                 if stock.sector and stock.sector in sectors:
-                    profile_parts.append(f"NOTE: This stock ({stock.symbol}) is in user's preferred sector ({stock.sector})")
+                    profile_parts.append(
+                        f"NOTE: This stock ({stock.symbol}) is in user's preferred sector ({stock.sector})"
+                    )
 
         if risk_profile.get("esg_preference"):
-            profile_parts.append("User has ESG (Environmental, Social, Governance) preferences - consider ESG factors in analysis")
+            profile_parts.append(
+                "User has ESG (Environmental, Social, Governance) preferences - consider ESG factors in analysis"
+            )
 
         if risk_profile.get("dividend_preference"):
-            profile_parts.append("User prefers dividend-paying stocks - emphasize dividend analysis if applicable")
+            profile_parts.append(
+                "User prefers dividend-paying stocks - emphasize dividend analysis if applicable"
+            )
 
         if risk_profile.get("max_loss_tolerance"):
-            profile_parts.append(f"User's maximum acceptable loss: {risk_profile['max_loss_tolerance']:.2f}% - ensure risk assessment respects this limit")
+            profile_parts.append(
+                f"User's maximum acceptable loss: {risk_profile['max_loss_tolerance']:.2f}% - ensure risk assessment respects this limit"
+            )
 
         if not profile_parts:
             result = base_prompt
@@ -362,7 +383,7 @@ Please tailor your analysis and recommendations to match the user's risk profile
             result += "\n".join(fundamentals_parts)
 
         return result
-    
+
     def _get_default_prompt(self, analysis_type: AnalysisType) -> str:
         """Get default prompt for analysis type"""
         prompts = {
@@ -387,4 +408,3 @@ Please tailor your analysis and recommendations to match the user's risk profile
             ),
         }
         return prompts.get(analysis_type, "Analyze this stock.")
-

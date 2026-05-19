@@ -35,9 +35,7 @@ async def seed(database_url: str) -> None:
     async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
     async with async_session() as session:
-        result = await session.execute(
-            select(UserModel).where(UserModel.email == ADMIN_EMAIL)
-        )
+        result = await session.execute(select(UserModel).where(UserModel.email == ADMIN_EMAIL))
         if result.scalar_one_or_none():
             logger.info("Seed: admin user already exists, skipping.")
             return
@@ -57,5 +55,6 @@ async def seed(database_url: str) -> None:
 
 if __name__ == "__main__":
     from src.config import settings
+
     logging.basicConfig(level=logging.INFO)
     asyncio.run(seed(settings.DATABASE_URL))

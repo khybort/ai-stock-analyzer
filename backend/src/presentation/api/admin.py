@@ -50,7 +50,7 @@ async def list_users(
     """List all users (admin only)"""
     user_repo = UserRepository(db)
     users = await user_repo.get_all(limit=limit, offset=offset)
-    
+
     return [
         UserResponse(
             id=user.id,
@@ -72,16 +72,16 @@ async def update_user_role(
     """Update user role (admin only)"""
     user_repo = UserRepository(db)
     user = await user_repo.get_by_id(user_id)
-    
+
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
-    
+
     user.update_role(new_role)
     updated_user = await user_repo.update(user)
-    
+
     return {
         "message": "User role updated",
         "user_id": updated_user.id,
@@ -103,7 +103,7 @@ async def get_rate_limit_status(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid provider: {provider}",
         )
-    
+
     if user_id:
         status_data = await LLMRateLimiter.get_rate_limit_status(user_id, provider_enum)
     else:
@@ -113,7 +113,7 @@ async def get_rate_limit_status(
         status_data.pop("user_limit", None)
         status_data.pop("user_used", None)
         status_data.pop("user_remaining", None)
-    
+
     return status_data
 
 
@@ -133,9 +133,9 @@ async def reset_rate_limits(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid provider: {provider}",
             )
-    
+
     await LLMRateLimiter.reset_rate_limit(user_id, provider_enum)
-    
+
     return {
         "message": "Rate limits reset",
         "provider": provider,
@@ -155,14 +155,15 @@ async def list_all_analyses(
     # Get all analyses by getting from all users (simplified approach)
     # In production, you might want a dedicated get_all method
     from src.domain.entities.analysis import AnalysisStatus
+
     analyses = await analysis_repo.get_by_status(
         status=AnalysisStatus.COMPLETED,  # Get completed analyses
         limit=limit * 2,  # Get more to account for offset
     )
-    
+
     # Apply offset manually (in production, add pagination to repository)
-    paginated_analyses = analyses[offset:offset + limit]
-    
+    paginated_analyses = analyses[offset : offset + limit]
+
     return [
         AnalysisResponse(
             id=analysis.id,
@@ -187,13 +188,14 @@ async def get_system_stats(
     """Get system statistics (admin only)"""
     user_repo = UserRepository(db)
     analysis_repo = AnalysisRepository(db)
-    
+
     total_users = await user_repo.count()
     # Count analyses by counting from a user (simplified - in production add count method)
     from src.domain.entities.analysis import AnalysisStatus
+
     completed_analyses = await analysis_repo.get_by_status(AnalysisStatus.COMPLETED, limit=10000)
     total_analyses = len(completed_analyses)  # Approximate count
-    
+
     # Get rate limit statuses for all providers
     rate_limits = {}
     for provider in LLMProvider:
@@ -206,7 +208,7 @@ async def get_system_stats(
             }
         except Exception as e:
             rate_limits[provider.value] = {"error": str(e)}
-    
+
     return {
         "total_users": total_users,
         "total_analyses": total_analyses,
@@ -228,46 +230,48 @@ async def list_users_detailed(
 
     # Optimize: Batch fetch all related data to avoid N+1 queries
     user_ids = [user.id for user in users]
-    
+
     # Batch fetch wallets
-    wallets_result = await db.execute(
-        select(WalletModel).where(WalletModel.user_id.in_(user_ids))
-    )
+    wallets_result = await db.execute(select(WalletModel).where(WalletModel.user_id.in_(user_ids)))
     wallets = {w.user_id: w for w in wallets_result.scalars().all()}
-    
+
     # Batch fetch positions count
     from src.infrastructure.database.models.wallet import PositionModel
     from sqlalchemy import func
+
     positions_result = await db.execute(
-        select(PositionModel.user_id, func.count(PositionModel.id).label('count'))
+        select(PositionModel.user_id, func.count(PositionModel.id).label("count"))
         .where(PositionModel.user_id.in_(user_ids))
         .group_by(PositionModel.user_id)
     )
     positions_count = {row[0]: row[1] for row in positions_result.fetchall()}
-    
+
     # Batch fetch analyses count
     from src.infrastructure.database.models.analysis import AnalysisModel
+
     analyses_result = await db.execute(
-        select(AnalysisModel.user_id, func.count(AnalysisModel.id).label('count'))
+        select(AnalysisModel.user_id, func.count(AnalysisModel.id).label("count"))
         .where(AnalysisModel.user_id.in_(user_ids))
         .group_by(AnalysisModel.user_id)
     )
     analyses_count = {row[0]: row[1] for row in analyses_result.fetchall()}
-    
+
     # Build results
     results = []
     for user in users:
         wallet = wallets.get(user.id)
-        results.append(UserDetailResponse(
-            id=user.id,
-            email=user.email,
-            role=user.role.value,
-            balance=wallet.balance if wallet else None,
-            total_deposited=wallet.total_deposited if wallet else None,
-            positions_count=positions_count.get(user.id, 0),
-            analyses_count=analyses_count.get(user.id, 0),
-            created_at=user.created_at.isoformat(),
-        ))
+        results.append(
+            UserDetailResponse(
+                id=user.id,
+                email=user.email,
+                role=user.role.value,
+                balance=wallet.balance if wallet else None,
+                total_deposited=wallet.total_deposited if wallet else None,
+                positions_count=positions_count.get(user.id, 0),
+                analyses_count=analyses_count.get(user.id, 0),
+                created_at=user.created_at.isoformat(),
+            )
+        )
 
     return results
 
@@ -291,9 +295,7 @@ async def adjust_user_balance(
         )
 
     # Get or create wallet
-    wallet_result = await db.execute(
-        select(WalletModel).where(WalletModel.user_id == user_id)
-    )
+    wallet_result = await db.execute(select(WalletModel).where(WalletModel.user_id == user_id))
     wallet = wallet_result.scalar_one_or_none()
 
     if not wallet:
@@ -365,9 +367,7 @@ async def get_user_wallet(
         )
 
     # Get wallet
-    wallet_result = await db.execute(
-        select(WalletModel).where(WalletModel.user_id == user_id)
-    )
+    wallet_result = await db.execute(select(WalletModel).where(WalletModel.user_id == user_id))
     wallet = wallet_result.scalar_one_or_none()
 
     if not wallet:
@@ -391,9 +391,8 @@ async def get_user_wallet(
 
     # Get positions
     from src.infrastructure.database.models.wallet import PositionModel
-    pos_result = await db.execute(
-        select(PositionModel).where(PositionModel.user_id == user_id)
-    )
+
+    pos_result = await db.execute(select(PositionModel).where(PositionModel.user_id == user_id))
     positions = pos_result.scalars().all()
 
     return {
@@ -426,4 +425,3 @@ async def get_user_wallet(
             for t in transactions
         ],
     }
-

@@ -32,14 +32,18 @@ class LLMFactory:
             key = api_key or settings.OPENAI_API_KEY
             if not key:
                 raise ValueError("OpenAI API key is required")
-            client = LLMClient(provider="openai", api_key=key, model=model_name or DEFAULT_MODELS[provider])
+            client = LLMClient(
+                provider="openai", api_key=key, model=model_name or DEFAULT_MODELS[provider]
+            )
             return client
 
         elif provider == LLMProvider.ANTHROPIC:
             key = api_key or settings.ANTHROPIC_API_KEY
             if not key:
                 raise ValueError("Anthropic API key is required")
-            client = LLMClient(provider="anthropic", api_key=key, model=model_name or DEFAULT_MODELS[provider])
+            client = LLMClient(
+                provider="anthropic", api_key=key, model=model_name or DEFAULT_MODELS[provider]
+            )
             return client
 
         elif provider == LLMProvider.GEMINI:
@@ -104,7 +108,9 @@ class LLMFactory:
                         result["provider_used"] = attempt_provider.value
                         if attempt_provider != provider:
                             result["fallback_used"] = True
-                            logger.info(f"Successfully used fallback provider {attempt_provider.value}")
+                            logger.info(
+                                f"Successfully used fallback provider {attempt_provider.value}"
+                            )
                         return result
                     else:
                         raise ValueError("Invalid result format from LLM")

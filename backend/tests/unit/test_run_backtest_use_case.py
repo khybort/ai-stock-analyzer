@@ -9,6 +9,7 @@ from src.application.use_cases.run_backtest_use_case import RunBacktestUseCase
 
 def _make_fake_ohlcv(n: int = 150) -> list:
     from datetime import timedelta
+
     base = date(2023, 1, 2)
     return [
         {
@@ -46,7 +47,7 @@ async def test_execute_calls_yahoo_and_service():
     mock_service = MagicMock()
     mock_service.run.return_value = _make_fake_result()
 
-    use_case = RunBacktestUseCase(yahoo_client=mock_yahoo, backtesting_service=mock_service)
+    use_case = RunBacktestUseCase(stock_data_client=mock_yahoo, backtesting_service=mock_service)
 
     req = BacktestRequest(
         symbol="AAPL",
@@ -73,7 +74,7 @@ async def test_execute_raises_when_no_data():
 
     mock_service = MagicMock()
 
-    use_case = RunBacktestUseCase(yahoo_client=mock_yahoo, backtesting_service=mock_service)
+    use_case = RunBacktestUseCase(stock_data_client=mock_yahoo, backtesting_service=mock_service)
 
     req = BacktestRequest(
         symbol="FAKE",
@@ -94,7 +95,7 @@ async def test_execute_passes_correct_period_to_yahoo():
     mock_service = MagicMock()
     mock_service.run.return_value = _make_fake_result()
 
-    use_case = RunBacktestUseCase(yahoo_client=mock_yahoo, backtesting_service=mock_service)
+    use_case = RunBacktestUseCase(stock_data_client=mock_yahoo, backtesting_service=mock_service)
 
     req = BacktestRequest(
         symbol="AAPL",

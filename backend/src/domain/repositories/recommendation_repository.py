@@ -8,17 +8,17 @@ from decimal import Decimal
 
 class IRecommendationRepository(ABC):
     """Recommendation repository interface"""
-    
+
     @abstractmethod
     async def create(self, recommendation: Recommendation) -> Recommendation:
         """Create a new recommendation"""
         pass
-    
+
     @abstractmethod
     async def get_by_id(self, recommendation_id: int) -> Optional[Recommendation]:
         """Get recommendation by ID"""
         pass
-    
+
     @abstractmethod
     async def get_by_user_id(
         self,
@@ -28,7 +28,7 @@ class IRecommendationRepository(ABC):
     ) -> List[Recommendation]:
         """Get recommendations for a user"""
         pass
-    
+
     @abstractmethod
     async def get_by_stock_id(
         self,
@@ -38,7 +38,7 @@ class IRecommendationRepository(ABC):
     ) -> List[Recommendation]:
         """Get recommendations for a stock"""
         pass
-    
+
     @abstractmethod
     async def get_by_type(
         self,
@@ -48,7 +48,7 @@ class IRecommendationRepository(ABC):
     ) -> List[Recommendation]:
         """Get recommendations by type"""
         pass
-    
+
     @abstractmethod
     async def get_top_recommendations(
         self,
@@ -58,7 +58,7 @@ class IRecommendationRepository(ABC):
     ) -> List[Recommendation]:
         """Get top recommendations for user"""
         pass
-    
+
     @abstractmethod
     async def get_latest_by_stock(
         self,
@@ -67,9 +67,8 @@ class IRecommendationRepository(ABC):
     ) -> Optional[Recommendation]:
         """Get latest recommendation for stock"""
         pass
-    
+
     @abstractmethod
     async def update(self, recommendation: Recommendation) -> Recommendation:
         """Update recommendation"""
         pass
-

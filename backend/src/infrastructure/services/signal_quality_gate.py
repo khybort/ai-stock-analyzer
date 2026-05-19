@@ -15,12 +15,33 @@ from src.domain.services.signal_scoring import SignalEvaluation
 
 # Common leveraged / inverse ETFs — reject because indicators on these
 # are meaningless (3x daily reset rebalance, decay).
-LEVERAGED_ETF_BLACKLIST = frozenset({
-    "TQQQ", "SQQQ", "SOXL", "SOXS", "UPRO", "SPXU",
-    "TNA", "TZA", "SPXL", "SPXS", "FAS", "FAZ",
-    "LABU", "LABD", "FNGU", "FNGD", "BULZ", "BERZ",
-    "UVXY", "SVXY", "VXX", "TMF", "TMV",
-})
+LEVERAGED_ETF_BLACKLIST = frozenset(
+    {
+        "TQQQ",
+        "SQQQ",
+        "SOXL",
+        "SOXS",
+        "UPRO",
+        "SPXU",
+        "TNA",
+        "TZA",
+        "SPXL",
+        "SPXS",
+        "FAS",
+        "FAZ",
+        "LABU",
+        "LABD",
+        "FNGU",
+        "FNGD",
+        "BULZ",
+        "BERZ",
+        "UVXY",
+        "SVXY",
+        "VXX",
+        "TMF",
+        "TMV",
+    }
+)
 
 
 @dataclass

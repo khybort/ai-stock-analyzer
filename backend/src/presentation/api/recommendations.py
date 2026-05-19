@@ -4,7 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
 from decimal import Decimal
 from src.infrastructure.database.base import get_db
-from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
+from src.infrastructure.database.repositories.recommendation_repository import (
+    RecommendationRepository,
+)
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.application.use_cases.get_recommendations_use_case import GetRecommendationsUseCase
 from src.application.dtos.recommendation import (
@@ -29,12 +31,12 @@ async def list_recommendations(
     user_id = current_user["user_id"]
     repo = RecommendationRepository(db)
     stock_repo = StockRepository(db)
-    
+
     use_case = GetRecommendationsUseCase(
         recommendation_repository=repo,
         stock_repository=stock_repo,
     )
-    
+
     if stock_id:
         recommendations = await use_case.get_stock_recommendations(
             stock_id=stock_id,
@@ -48,7 +50,7 @@ async def list_recommendations(
             limit=limit,
             min_score=min_score_decimal,
         )
-    
+
     return RecommendationListResponse(
         recommendations=[
             RecommendationResponse(
@@ -79,20 +81,20 @@ async def get_top_recommendations(
     user_id = current_user["user_id"]
     repo = RecommendationRepository(db)
     stock_repo = StockRepository(db)
-    
+
     use_case = GetRecommendationsUseCase(
         recommendation_repository=repo,
         stock_repository=stock_repo,
     )
-    
+
     min_confidence_decimal = Decimal(str(min_confidence)) if min_confidence else None
-    
+
     recommendations = await use_case.get_top_recommendations(
         user_id=user_id,
         limit=limit,
         min_confidence=min_confidence_decimal,
     )
-    
+
     return RecommendationListResponse(
         recommendations=[
             RecommendationResponse(
@@ -120,22 +122,28 @@ async def get_recommendation_summary(
     """Get recommendation summary"""
     user_id = current_user["user_id"]
     repo = RecommendationRepository(db)
-    
+
     all_recommendations = await repo.get_by_user_id(user_id, limit=100)
-    
+
     buy_count = len([r for r in all_recommendations if r.is_buy_recommendation()])
     sell_count = len([r for r in all_recommendations if r.is_sell_recommendation()])
-    hold_count = len([r for r in all_recommendations if not r.is_buy_recommendation() and not r.is_sell_recommendation()])
-    
+    hold_count = len(
+        [
+            r
+            for r in all_recommendations
+            if not r.is_buy_recommendation() and not r.is_sell_recommendation()
+        ]
+    )
+
     # Calculate average score
     average_score = None
     if all_recommendations:
         total_score = sum(r.score for r in all_recommendations)
         average_score = total_score / len(all_recommendations)
-    
+
     # Get top recommendations
     top_recommendations = await repo.get_top_recommendations(user_id, limit=5)
-    
+
     return RecommendationSummaryResponse(
         total_recommendations=len(all_recommendations),
         buy_count=buy_count,
@@ -166,19 +174,19 @@ async def get_recommendation(
     """Get recommendation by ID"""
     repo = RecommendationRepository(db)
     recommendation = await repo.get_by_id(recommendation_id)
-    
+
     if not recommendation:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Recommendation not found",
         )
-    
+
     if recommendation.user_id != current_user["user_id"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to view this recommendation",
         )
-    
+
     return RecommendationResponse(
         id=recommendation.id,
         stock_id=recommendation.stock_id,
@@ -188,4 +196,3 @@ async def get_recommendation(
         confidence=recommendation.confidence,
         created_at=recommendation.created_at,
     )
-

@@ -11,9 +11,11 @@ from src.infrastructure.external.backtesting_service import BacktestingService
 
 # ---- helpers ----------------------------------------------------------------
 
+
 def _make_ohlcv_dicts(n: int = 200) -> list:
     """Return a list of n OHLCV dicts as returned by YahooFinanceClient."""
     from datetime import timedelta
+
     base = date(2023, 1, 2)
     rows = []
     price = 150.0
@@ -24,19 +26,22 @@ def _make_ohlcv_dicts(n: int = 200) -> list:
         close = max(1.0, price + change)
         high = max(open_, close) + abs(rng.normal(0, 0.5))
         low = min(open_, close) - abs(rng.normal(0, 0.5))
-        rows.append({
-            "timestamp": (base + timedelta(days=i)).isoformat(),
-            "open": round(open_, 2),
-            "high": round(high, 2),
-            "low": round(low, 2),
-            "close": round(close, 2),
-            "volume": int(rng.integers(1_000_000, 5_000_000)),
-        })
+        rows.append(
+            {
+                "timestamp": (base + timedelta(days=i)).isoformat(),
+                "open": round(open_, 2),
+                "high": round(high, 2),
+                "low": round(low, 2),
+                "close": round(close, 2),
+                "volume": int(rng.integers(1_000_000, 5_000_000)),
+            }
+        )
         price = close
     return rows
 
 
 # ---- unit tests -------------------------------------------------------------
+
 
 def test_to_dataframe_columns():
     svc = BacktestingService()
@@ -56,8 +61,9 @@ def test_to_dataframe_sorted():
 def test_sample_equity_curve_max_100():
     svc = BacktestingService()
     # 300 fake equity points
-    curve = pd.DataFrame({"Equity": np.linspace(10000, 15000, 300)},
-                         index=pd.date_range("2023-01-01", periods=300))
+    curve = pd.DataFrame(
+        {"Equity": np.linspace(10000, 15000, 300)}, index=pd.date_range("2023-01-01", periods=300)
+    )
     sampled = svc._sample_equity_curve(curve)
     assert len(sampled) <= 100
     for point in sampled:

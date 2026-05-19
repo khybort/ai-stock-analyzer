@@ -10,6 +10,7 @@ from enum import Enum
 
 class TransactionType(Enum):
     """Types of wallet transactions"""
+
     DEPOSIT = "deposit"
     WITHDRAWAL = "withdrawal"
     BUY = "buy"
@@ -20,6 +21,7 @@ class TransactionType(Enum):
 
 class TransactionStatus(Enum):
     """Transaction status"""
+
     PENDING = "pending"
     COMPLETED = "completed"
     FAILED = "failed"
@@ -29,6 +31,7 @@ class TransactionStatus(Enum):
 @dataclass
 class Wallet:
     """User's virtual wallet for paper trading"""
+
     id: Optional[int]
     user_id: int
     balance: Decimal = Decimal("0.00")
@@ -63,6 +66,7 @@ class Wallet:
 @dataclass
 class Transaction:
     """A single wallet transaction"""
+
     id: Optional[int]
     wallet_id: int
     user_id: int
@@ -86,6 +90,7 @@ class Transaction:
 @dataclass
 class Position:
     """A stock position in user's portfolio"""
+
     id: Optional[int]
     user_id: int
     stock_id: int
@@ -127,6 +132,7 @@ class Position:
 @dataclass
 class PortfolioSummary:
     """Summary of user's portfolio performance"""
+
     user_id: int
     total_value: Decimal
     total_cost: Decimal
@@ -145,4 +151,3 @@ class PortfolioSummary:
     best_performer: Optional[str] = None
     worst_performer: Optional[str] = None
     updated_at: datetime = field(default_factory=datetime.utcnow)
-

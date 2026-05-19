@@ -8,7 +8,7 @@ from src.domain.repositories.stock_repository import IStockRepository
 
 class GetRecommendationsUseCase:
     """Use case for getting recommendations"""
-    
+
     def __init__(
         self,
         recommendation_repository: IRecommendationRepository,
@@ -16,7 +16,7 @@ class GetRecommendationsUseCase:
     ):
         self._recommendation_repository = recommendation_repository
         self._stock_repository = stock_repository
-    
+
     async def get_user_recommendations(
         self,
         user_id: int,
@@ -29,7 +29,7 @@ class GetRecommendationsUseCase:
             limit,
             min_score,
         )
-    
+
     async def get_top_recommendations(
         self,
         user_id: int,
@@ -42,7 +42,7 @@ class GetRecommendationsUseCase:
             limit,
             min_confidence,
         )
-    
+
     async def get_stock_recommendations(
         self,
         stock_id: int,
@@ -54,13 +54,13 @@ class GetRecommendationsUseCase:
         stock = await self._stock_repository.get_by_id(stock_id)
         if not stock:
             raise ValueError(f"Stock with id {stock_id} not found")
-        
+
         return await self._recommendation_repository.get_by_stock_id(
             stock_id,
             user_id,
             limit,
         )
-    
+
     async def get_latest_recommendation(
         self,
         stock_id: int,
@@ -71,4 +71,3 @@ class GetRecommendationsUseCase:
             stock_id,
             user_id,
         )
-

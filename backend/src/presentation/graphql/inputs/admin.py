@@ -8,5 +8,5 @@ from ..types.user import UserRoleEnum
 @strawberry.input
 class UpdateUserRoleInput:
     """Update user role input"""
-    new_role: UserRoleEnum
 
+    new_role: UserRoleEnum

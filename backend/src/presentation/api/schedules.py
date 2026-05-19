@@ -26,15 +26,15 @@ async def create_schedule(
 ):
     """Create a new schedule"""
     user_id = current_user["user_id"]
-    
+
     schedule_repo = ScheduleRepository(db)
     stock_repo = StockRepository(db)
-    
+
     use_case = CreateScheduleUseCase(
         schedule_repository=schedule_repo,
         stock_repository=stock_repo,
     )
-    
+
     schedule = await use_case.execute(
         user_id=user_id,
         stock_id=request.stock_id,
@@ -42,7 +42,7 @@ async def create_schedule(
         frequency=request.frequency,
         next_run=request.next_run,
     )
-    
+
     return ScheduleResponse(
         id=schedule.id,
         user_id=schedule.user_id,
@@ -65,13 +65,13 @@ async def list_schedules(
     """List schedules for current user"""
     user_id = current_user["user_id"]
     repo = ScheduleRepository(db)
-    
+
     from src.domain.entities.schedule import ScheduleStatus
-    
+
     status_enum = ScheduleStatus(status_filter) if status_filter else None
-    
+
     schedules = await repo.get_by_user_id(user_id, status_enum)
-    
+
     return ScheduleListResponse(
         schedules=[
             ScheduleResponse(
@@ -100,19 +100,19 @@ async def get_schedule(
     """Get schedule by ID"""
     repo = ScheduleRepository(db)
     schedule = await repo.get_by_id(schedule_id)
-    
+
     if not schedule:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Schedule not found",
         )
-    
+
     if schedule.user_id != current_user["user_id"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to view this schedule",
         )
-    
+
     return ScheduleResponse(
         id=schedule.id,
         user_id=schedule.user_id,
@@ -135,15 +135,15 @@ async def update_schedule(
 ):
     """Update schedule"""
     user_id = current_user["user_id"]
-    
+
     schedule_repo = ScheduleRepository(db)
     stock_repo = StockRepository(db)
-    
+
     use_case = CreateScheduleUseCase(
         schedule_repository=schedule_repo,
         stock_repository=stock_repo,
     )
-    
+
     schedule = await use_case.update_schedule(
         schedule_id=schedule_id,
         user_id=user_id,
@@ -151,7 +151,7 @@ async def update_schedule(
         next_run=request.next_run,
         status=request.status,
     )
-    
+
     return ScheduleResponse(
         id=schedule.id,
         user_id=schedule.user_id,
@@ -173,14 +173,13 @@ async def delete_schedule(
 ):
     """Delete schedule"""
     user_id = current_user["user_id"]
-    
+
     schedule_repo = ScheduleRepository(db)
     stock_repo = StockRepository(db)
-    
+
     use_case = CreateScheduleUseCase(
         schedule_repository=schedule_repo,
         stock_repository=stock_repo,
     )
-    
-    await use_case.delete_schedule(schedule_id, user_id)
 
+    await use_case.delete_schedule(schedule_id, user_id)

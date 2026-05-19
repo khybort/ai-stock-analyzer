@@ -61,7 +61,7 @@ class DCFValuationService:
         pv_sum = 0.0
         fcf = base_fcf
         for i in range(1, years + 1):
-            fcf *= (1 + _FCF_GROWTH)
+            fcf *= 1 + _FCF_GROWTH
             pv_sum += fcf / (1 + wacc) ** i
 
         # Terminal value (Gordon Growth Model)

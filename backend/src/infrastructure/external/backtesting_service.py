@@ -32,16 +32,15 @@ _MIN_ROWS = 60
 # Strategy definitions
 # ---------------------------------------------------------------------------
 
+
 class _SMAcrossover(Strategy):
     fast: int = 10
     slow: int = 50
 
     def init(self) -> None:
         close = self.data.Close
-        self.sma_fast = self.I(lambda c, n: pd.Series(c).rolling(n).mean().values,
-                               close, self.fast)
-        self.sma_slow = self.I(lambda c, n: pd.Series(c).rolling(n).mean().values,
-                               close, self.slow)
+        self.sma_fast = self.I(lambda c, n: pd.Series(c).rolling(n).mean().values, close, self.fast)
+        self.sma_slow = self.I(lambda c, n: pd.Series(c).rolling(n).mean().values, close, self.slow)
 
     def next(self) -> None:
         if crossover(self.sma_fast, self.sma_slow):
@@ -80,6 +79,7 @@ class _RSI(Strategy):
 # Service
 # ---------------------------------------------------------------------------
 
+
 class BacktestingService:
     """Runs backtests using the backtesting.py library."""
 
@@ -107,9 +107,7 @@ class BacktestingService:
         df = self._to_dataframe(ohlcv_rows)
 
         if len(df) < _MIN_ROWS:
-            raise ValueError(
-                f"insufficient data: need at least {_MIN_ROWS} candles, got {len(df)}"
-            )
+            raise ValueError(f"insufficient data: need at least {_MIN_ROWS} candles, got {len(df)}")
 
         strategy_cls, strategy_params = self._resolve_strategy(request)
 
@@ -127,9 +125,12 @@ class BacktestingService:
         return_pct = float(stats.get("Return [%]", 0.0) or 0.0)
         max_drawdown_pct = float(stats.get("Max. Drawdown [%]", 0.0) or 0.0)
         win_rate_raw = stats.get("Win Rate [%]", None)
-        win_rate_pct = float(win_rate_raw) if win_rate_raw is not None and not (
-            isinstance(win_rate_raw, float) and np.isnan(win_rate_raw)
-        ) else 0.0
+        win_rate_pct = (
+            float(win_rate_raw)
+            if win_rate_raw is not None
+            and not (isinstance(win_rate_raw, float) and np.isnan(win_rate_raw))
+            else 0.0
+        )
         num_trades = int(stats.get("# Trades", 0) or 0)
 
         equity_curve_df: pd.DataFrame = stats["_equity_curve"]
@@ -158,22 +159,26 @@ class BacktestingService:
         df["timestamp"] = pd.to_datetime(df["timestamp"])
         df = df.sort_values("timestamp").set_index("timestamp")
         df.index.name = None
-        df = df.rename(columns={
-            "open": "Open",
-            "high": "High",
-            "low": "Low",
-            "close": "Close",
-            "volume": "Volume",
-        })
+        df = df.rename(
+            columns={
+                "open": "Open",
+                "high": "High",
+                "low": "Low",
+                "close": "Close",
+                "volume": "Volume",
+            }
+        )
         # Keep only the required columns in the required order
         df = df[["Open", "High", "Low", "Close", "Volume"]]
-        df = df.astype({
-            "Open": float,
-            "High": float,
-            "Low": float,
-            "Close": float,
-            "Volume": float,
-        })
+        df = df.astype(
+            {
+                "Open": float,
+                "High": float,
+                "Low": float,
+                "Close": float,
+                "Volume": float,
+            }
+        )
         return df
 
     def _sample_equity_curve(
@@ -193,9 +198,7 @@ class BacktestingService:
             for idx, row in sampled.iterrows()
         ]
 
-    def _resolve_strategy(
-        self, request: BacktestRequest
-    ):
+    def _resolve_strategy(self, request: BacktestRequest):
         """Return (strategy_class, params_dict) for the requested strategy."""
         if request.strategy == StrategyType.SMA_CROSSOVER:
             return _SMAcrossover, {

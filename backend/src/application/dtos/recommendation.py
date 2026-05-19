@@ -7,6 +7,7 @@ from decimal import Decimal
 
 class RecommendationResponse(BaseModel):
     """Recommendation response"""
+
     id: int
     stock_id: int
     stock_symbol: Optional[str] = None
@@ -16,13 +17,14 @@ class RecommendationResponse(BaseModel):
     reasoning: str
     confidence: Decimal
     created_at: datetime
-    
+
     class Config:
         from_attributes = True
 
 
 class RecommendationListResponse(BaseModel):
     """Recommendation list response"""
+
     recommendations: list[RecommendationResponse]
     total: int
     page: int
@@ -31,10 +33,10 @@ class RecommendationListResponse(BaseModel):
 
 class RecommendationSummaryResponse(BaseModel):
     """Recommendation summary response"""
+
     total_recommendations: int
     buy_count: int
     sell_count: int
     hold_count: int
     average_score: Optional[Decimal] = None
     top_recommendations: list[RecommendationResponse]
-

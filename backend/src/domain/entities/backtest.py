@@ -7,6 +7,7 @@ from typing import Any, Dict, List
 
 class StrategyType(str, Enum):
     """Supported backtesting strategies"""
+
     SMA_CROSSOVER = "sma_crossover"
     RSI = "rsi"
 
@@ -20,6 +21,7 @@ _DEFAULT_PARAMS: Dict[StrategyType, Dict[str, Any]] = {
 @dataclass
 class BacktestRequest:
     """Request to run a backtest"""
+
     symbol: str
     strategy: StrategyType
     start_date: date
@@ -38,6 +40,7 @@ class BacktestRequest:
 @dataclass
 class BacktestResult:
     """Result of a completed backtest"""
+
     symbol: str
     strategy: StrategyType
     start_date: date

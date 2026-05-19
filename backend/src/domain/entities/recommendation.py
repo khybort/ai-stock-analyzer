@@ -7,6 +7,7 @@ from enum import Enum
 
 class RecommendationType(str, Enum):
     """Recommendation types"""
+
     BUY = "buy"
     SELL = "sell"
     HOLD = "hold"
@@ -16,7 +17,7 @@ class RecommendationType(str, Enum):
 
 class Recommendation:
     """Recommendation domain entity"""
-    
+
     def __init__(
         self,
         id: Optional[int],
@@ -36,21 +37,21 @@ class Recommendation:
         self.reasoning = reasoning
         self.confidence = confidence  # 0-1 confidence
         self.created_at = created_at or datetime.utcnow()
-    
+
     def is_buy_recommendation(self) -> bool:
         """Check if recommendation is buy"""
         return self.recommendation_type in [
             RecommendationType.BUY,
             RecommendationType.STRONG_BUY,
         ]
-    
+
     def is_sell_recommendation(self) -> bool:
         """Check if recommendation is sell"""
         return self.recommendation_type in [
             RecommendationType.SELL,
             RecommendationType.STRONG_SELL,
         ]
-    
+
     def get_priority(self) -> int:
         """Get recommendation priority (higher is better)"""
         priority_map = {
@@ -61,4 +62,3 @@ class Recommendation:
             RecommendationType.STRONG_SELL: 1,
         }
         return priority_map.get(self.recommendation_type, 0)
-

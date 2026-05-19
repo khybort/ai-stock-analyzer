@@ -18,55 +18,103 @@ MOCK_COMPANY_FACTS = {
             "RevenueFromContractWithCustomerExcludingAssessedTax": {
                 "units": {
                     "USD": [
-                        {"end": "2023-09-30", "val": 383285000000, "form": "10-K", "accn": "x", "filed": "2023-11-03"},
-                        {"end": "2022-09-30", "val": 394328000000, "form": "10-K", "accn": "y", "filed": "2022-10-28"},
+                        {
+                            "end": "2023-09-30",
+                            "val": 383285000000,
+                            "form": "10-K",
+                            "accn": "x",
+                            "filed": "2023-11-03",
+                        },
+                        {
+                            "end": "2022-09-30",
+                            "val": 394328000000,
+                            "form": "10-K",
+                            "accn": "y",
+                            "filed": "2022-10-28",
+                        },
                     ]
                 }
             },
             "NetIncomeLoss": {
                 "units": {
                     "USD": [
-                        {"end": "2023-09-30", "val": 96995000000, "form": "10-K", "accn": "x", "filed": "2023-11-03"},
+                        {
+                            "end": "2023-09-30",
+                            "val": 96995000000,
+                            "form": "10-K",
+                            "accn": "x",
+                            "filed": "2023-11-03",
+                        },
                     ]
                 }
             },
             "NetCashProvidedByUsedInOperatingActivities": {
                 "units": {
                     "USD": [
-                        {"end": "2023-09-30", "val": 110543000000, "form": "10-K", "accn": "x", "filed": "2023-11-03"},
+                        {
+                            "end": "2023-09-30",
+                            "val": 110543000000,
+                            "form": "10-K",
+                            "accn": "x",
+                            "filed": "2023-11-03",
+                        },
                     ]
                 }
             },
             "PaymentsToAcquirePropertyPlantAndEquipment": {
                 "units": {
                     "USD": [
-                        {"end": "2023-09-30", "val": 10959000000, "form": "10-K", "accn": "x", "filed": "2023-11-03"},
+                        {
+                            "end": "2023-09-30",
+                            "val": 10959000000,
+                            "form": "10-K",
+                            "accn": "x",
+                            "filed": "2023-11-03",
+                        },
                     ]
                 }
             },
             "Assets": {
                 "units": {
                     "USD": [
-                        {"end": "2023-09-30", "val": 352583000000, "form": "10-K", "accn": "x", "filed": "2023-11-03"},
+                        {
+                            "end": "2023-09-30",
+                            "val": 352583000000,
+                            "form": "10-K",
+                            "accn": "x",
+                            "filed": "2023-11-03",
+                        },
                     ]
                 }
             },
             "LongTermDebt": {
                 "units": {
                     "USD": [
-                        {"end": "2023-09-30", "val": 95281000000, "form": "10-K", "accn": "x", "filed": "2023-11-03"},
+                        {
+                            "end": "2023-09-30",
+                            "val": 95281000000,
+                            "form": "10-K",
+                            "accn": "x",
+                            "filed": "2023-11-03",
+                        },
                     ]
                 }
             },
             "CashAndCashEquivalentsAtCarryingValue": {
                 "units": {
                     "USD": [
-                        {"end": "2023-09-30", "val": 29965000000, "form": "10-K", "accn": "x", "filed": "2023-11-03"},
+                        {
+                            "end": "2023-09-30",
+                            "val": 29965000000,
+                            "form": "10-K",
+                            "accn": "x",
+                            "filed": "2023-11-03",
+                        },
                     ]
                 }
             },
         }
-    }
+    },
 }
 
 
@@ -87,7 +135,10 @@ async def test_get_financials_returns_statements():
     mock_client.__aenter__ = AsyncMock(return_value=mock_client)
     mock_client.__aexit__ = AsyncMock(return_value=False)
 
-    with patch("src.infrastructure.external.sec_financials_client.httpx.AsyncClient", return_value=mock_client):
+    with patch(
+        "src.infrastructure.external.sec_financials_client.httpx.AsyncClient",
+        return_value=mock_client,
+    ):
         result = await client.get_financials("AAPL")
 
     assert isinstance(result, Financials)
@@ -112,7 +163,10 @@ async def test_get_financials_returns_none_for_unknown_symbol():
     mock_client.__aenter__ = AsyncMock(return_value=mock_client)
     mock_client.__aexit__ = AsyncMock(return_value=False)
 
-    with patch("src.infrastructure.external.sec_financials_client.httpx.AsyncClient", return_value=mock_client):
+    with patch(
+        "src.infrastructure.external.sec_financials_client.httpx.AsyncClient",
+        return_value=mock_client,
+    ):
         result = await client.get_financials("UNKNOWN_TICKER_XYZ")
 
     assert result is None

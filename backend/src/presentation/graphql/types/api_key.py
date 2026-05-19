@@ -9,6 +9,7 @@ import strawberry
 
 class LLMProviderEnum(str, Enum):
     """LLM provider enum"""
+
     ANTHROPIC = "anthropic"
     OPENAI = "openai"
     GEMINI = "gemini"
@@ -21,6 +22,7 @@ LLMProviderEnum = strawberry.enum(LLMProviderEnum)
 @strawberry.type
 class APIKeyType:
     """API Key GraphQL type"""
+
     id: int
     user_id: int
     provider: LLMProviderEnum
@@ -29,4 +31,3 @@ class APIKeyType:
     created_at: datetime
     updated_at: Optional[datetime] = None
     # Note: API key value is never exposed in GraphQL for security
-

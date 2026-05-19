@@ -39,14 +39,14 @@ async def lifespan(app: FastAPI):
     """Application lifespan events"""
     # Startup
     logger.info(f"Starting {settings.APP_NAME} v{settings.APP_VERSION}")
-    
+
     # Connect to Redis
     try:
         await cache.connect()
         logger.info("Connected to Redis")
     except Exception as e:
         logger.error(f"Failed to connect to Redis: {e}")
-    
+
     # Connect to Kafka (no-op when KAFKA_ENABLED=false)
     try:
         kafka_producer.connect()
@@ -54,13 +54,17 @@ async def lifespan(app: FastAPI):
             logger.info("Connected to Kafka")
     except Exception as e:
         logger.error(f"Failed to connect to Kafka: {e}")
-    
+
     # Start Kafka consumer in background — fans out events to WebSocket
     # subscribers (live signal feed, news_signal, notifications, etc.).
     consumer = None
     if settings.KAFKA_ENABLED:
         try:
-            from src.infrastructure.messaging.kafka_consumer import KafkaConsumerService, EventHandlers
+            from src.infrastructure.messaging.kafka_consumer import (
+                KafkaConsumerService,
+                EventHandlers,
+            )
+
             consumer = KafkaConsumerService(
                 topics=["market-updates", "stock-updates", "analysis-completed", "notifications"],
                 group_id=f"{settings.KAFKA_GROUP_ID}-api",
@@ -71,15 +75,18 @@ async def lifespan(app: FastAPI):
             consumer.register_handler("notifications", EventHandlers.handle_notification)
             # start_consuming is a synchronous blocking loop — run in a thread
             asyncio.create_task(asyncio.to_thread(_run_consumer_sync, consumer))
-            logger.info("Kafka consumer started for market-updates + stock-updates + analysis-completed + notifications")
+            logger.info(
+                "Kafka consumer started for market-updates + stock-updates + analysis-completed + notifications"
+            )
         except Exception as e:
             logger.warning(f"Failed to start Kafka consumer: {e}")
-    
+
     yield
-    
+
     # Shutdown
     logger.info(f"Shutting down {settings.APP_NAME}")
     from src.infrastructure.services.real_time_stock_service import real_time_stock_service
+
     real_time_stock_service.stop()
     await cache.disconnect()
     kafka_producer.disconnect()
@@ -112,6 +119,7 @@ from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         response = await call_next(request)
@@ -125,14 +133,17 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
+
 app.add_middleware(SecurityHeadersMiddleware)
 
 # Prometheus metrics endpoint (LLM tokens, costs, latency — see
 # infrastructure/observability/llm_metrics.py). Mounted at /metrics for
 # Prometheus to scrape.
 from prometheus_client import make_asgi_app
+
 # Importing the metrics module registers the collectors at import-time.
 from src.infrastructure.observability import llm_metrics  # noqa: F401
+
 app.mount("/metrics", make_asgi_app())
 
 # Include routers
@@ -140,6 +151,7 @@ app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
 # Include GraphQL router
 from src.presentation.graphql.schema import create_graphql_router
+
 graphql_router = create_graphql_router()
 app.include_router(graphql_router, prefix=settings.API_V1_PREFIX)
 
@@ -174,53 +186,50 @@ async def readiness_check():
         "kafka": False,
     }
     errors = []
-    
+
     # Check database
     try:
         from src.infrastructure.database.base import AsyncSessionLocal
         from sqlalchemy import text
+
         async with AsyncSessionLocal() as session:
             await session.execute(text("SELECT 1"))
         checks["database"] = True
     except Exception as e:
         errors.append(f"Database: {str(e)}")
-    
+
     # Check Redis
     try:
         from src.infrastructure.cache.redis_cache import cache
+
         await cache.set("health_check", "ok", ttl=1)
         result = await cache.get("health_check")
         if result == "ok":
             checks["redis"] = True
     except Exception as e:
         errors.append(f"Redis: {str(e)}")
-    
+
     # Check Kafka (producer connection)
     try:
         from src.infrastructure.messaging.kafka_producer import kafka_producer
+
         # Try to get metadata to verify connection
         if kafka_producer._producer:
             checks["kafka"] = True
     except Exception as e:
         errors.append(f"Kafka: {str(e)}")
-    
+
     all_ready = all(checks.values())
-    
+
     if all_ready:
-        return {
-            "status": "ready",
-            "checks": checks
-        }
+        return {"status": "ready", "checks": checks}
     else:
         from fastapi import status
         from fastapi.responses import JSONResponse
+
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            content={
-                "status": "not_ready",
-                "checks": checks,
-                "errors": errors
-            }
+            content={"status": "not_ready", "checks": checks, "errors": errors},
         )
 
 
@@ -233,4 +242,3 @@ if __name__ == "__main__":
         port=8000,
         reload=settings.DEBUG,
     )
-

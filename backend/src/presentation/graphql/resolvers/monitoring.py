@@ -14,7 +14,7 @@ from datetime import timedelta
 @strawberry.type
 class MonitoringResolver:
     """Monitoring GraphQL resolver"""
-    
+
     @strawberry.field
     async def get_logs(
         self,
@@ -28,11 +28,11 @@ class MonitoringResolver:
         current_user = await authenticate_graphql_request(info)
         if not current_user:
             raise ValueError("Authentication required")
-        
+
         # Check admin role
         if current_user.get("role") != "admin":
             raise ValueError("Admin access required")
-        
+
         try:
             logs = await loki_client.get_logs(
                 service=service,
@@ -40,7 +40,7 @@ class MonitoringResolver:
                 limit=limit or 100,
                 since=timedelta(hours=hours or 1),
             )
-            
+
             return [
                 LogEntryType(
                     timestamp=log["timestamp"],
@@ -51,7 +51,7 @@ class MonitoringResolver:
             ]
         except Exception as e:
             raise ValueError(f"Failed to fetch logs: {str(e)}")
-    
+
     @strawberry.field
     async def get_error_logs(
         self,
@@ -64,18 +64,18 @@ class MonitoringResolver:
         current_user = await authenticate_graphql_request(info)
         if not current_user:
             raise ValueError("Authentication required")
-        
+
         # Check admin role
         if current_user.get("role") != "admin":
             raise ValueError("Admin access required")
-        
+
         try:
             logs = await loki_client.get_error_logs(
                 service=service,
                 limit=limit or 100,
                 since=timedelta(hours=hours or 24),
             )
-            
+
             return [
                 LogEntryType(
                     timestamp=log["timestamp"],
@@ -86,7 +86,7 @@ class MonitoringResolver:
             ]
         except Exception as e:
             raise ValueError(f"Failed to fetch error logs: {str(e)}")
-    
+
     @strawberry.field
     async def get_alert_logs(
         self,
@@ -100,11 +100,11 @@ class MonitoringResolver:
         current_user = await authenticate_graphql_request(info)
         if not current_user:
             raise ValueError("Authentication required")
-        
+
         # Check admin role
         if current_user.get("role") != "admin":
             raise ValueError("Admin access required")
-        
+
         try:
             logs = await loki_client.get_alert_logs(
                 alert_name=alert_name,
@@ -112,7 +112,7 @@ class MonitoringResolver:
                 limit=limit or 100,
                 since=timedelta(hours=hours or 24),
             )
-            
+
             return [
                 LogEntryType(
                     timestamp=log["timestamp"],
@@ -123,7 +123,7 @@ class MonitoringResolver:
             ]
         except Exception as e:
             raise ValueError(f"Failed to fetch alert logs: {str(e)}")
-    
+
     @strawberry.field
     async def get_log_stats(
         self,
@@ -135,17 +135,17 @@ class MonitoringResolver:
         current_user = await authenticate_graphql_request(info)
         if not current_user:
             raise ValueError("Authentication required")
-        
+
         # Check admin role
         if current_user.get("role") != "admin":
             raise ValueError("Admin access required")
-        
+
         try:
             stats = await loki_client.get_log_statistics(
                 service=service,
                 since=timedelta(hours=hours or 1),
             )
-            
+
             return LogStatsType(
                 total=stats.get("total", 0),
                 info=stats.get("info", 0),
@@ -156,7 +156,7 @@ class MonitoringResolver:
             )
         except Exception as e:
             raise ValueError(f"Failed to fetch log statistics: {str(e)}")
-    
+
     @strawberry.field
     async def get_services(
         self,
@@ -166,14 +166,13 @@ class MonitoringResolver:
         current_user = await authenticate_graphql_request(info)
         if not current_user:
             raise ValueError("Authentication required")
-        
+
         # Check admin role
         if current_user.get("role") != "admin":
             raise ValueError("Admin access required")
-        
+
         try:
             services = await loki_client.get_services()
             return services
         except Exception as e:
             raise ValueError(f"Failed to fetch services: {str(e)}")
-

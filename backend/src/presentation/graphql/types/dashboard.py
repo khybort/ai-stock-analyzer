@@ -12,6 +12,7 @@ from .widget import WidgetType
 @strawberry.type
 class DashboardSummaryType:
     """Dashboard summary GraphQL type"""
+
     total_analyses: int
     active_schedules: int
     total_widgets: int
@@ -19,4 +20,3 @@ class DashboardSummaryType:
     top_recommendations: List[RecommendationType]
     watchlist_stocks: Optional[List[StockType]] = None
     widgets: Optional[List[WidgetType]] = None
-

@@ -14,9 +14,10 @@ from src.domain.entities.recommendation import RecommendationType
 @dataclass(frozen=True)
 class TechnicalSnapshot:
     """Snapshot of all indicator readings for a single symbol at evaluation time."""
+
     rsi: Optional[float] = None
-    macd_signal: Optional[str] = None       # "bullish_cross" | "bearish_cross" | None
-    bb_position: Optional[str] = None       # "lower" | "upper" | "middle" | None
+    macd_signal: Optional[str] = None  # "bullish_cross" | "bearish_cross" | None
+    bb_position: Optional[str] = None  # "lower" | "upper" | "middle" | None
     sma50: Optional[float] = None
     sma200: Optional[float] = None
     current_price: Optional[float] = None
@@ -27,12 +28,12 @@ class TechnicalSnapshot:
 
 @dataclass
 class SignalEvaluation:
-    direction: Optional[str]                # "buy" | "sell" | None
-    strength_score: float                   # 0..100
-    confidence: float                       # 0..1
+    direction: Optional[str]  # "buy" | "sell" | None
+    strength_score: float  # 0..100
+    confidence: float  # 0..1
     recommendation_type: RecommendationType
     reasoning_parts: List[str] = field(default_factory=list)
-    is_emittable: bool = False              # False if HOLD / no direction
+    is_emittable: bool = False  # False if HOLD / no direction
 
 
 def score_signal(snapshot: TechnicalSnapshot) -> SignalEvaluation:
@@ -105,7 +106,10 @@ def score_signal(snapshot: TechnicalSnapshot) -> SignalEvaluation:
 
     # News sentiment alignment
     news_aligns = False
-    if snapshot.news_sentiment_score_24h is not None and abs(snapshot.news_sentiment_score_24h) > 0.15:
+    if (
+        snapshot.news_sentiment_score_24h is not None
+        and abs(snapshot.news_sentiment_score_24h) > 0.15
+    ):
         if direction_score > 0 and snapshot.news_sentiment_score_24h > 0:
             direction_score += 10
             news_aligns = True
@@ -140,7 +144,13 @@ def score_signal(snapshot: TechnicalSnapshot) -> SignalEvaluation:
 
     # Confidence
     confidence = 0.5
-    aligned = confirmations_buy if direction == "buy" else confirmations_sell if direction == "sell" else 0
+    aligned = (
+        confirmations_buy
+        if direction == "buy"
+        else confirmations_sell
+        if direction == "sell"
+        else 0
+    )
     confidence += 0.10 * min(aligned, 4)
     if news_aligns:
         confidence += 0.10
@@ -157,7 +167,9 @@ def score_signal(snapshot: TechnicalSnapshot) -> SignalEvaluation:
         rec_type = RecommendationType.HOLD
         is_emittable = False
     elif strength_score >= 80:
-        rec_type = RecommendationType.STRONG_BUY if direction == "buy" else RecommendationType.STRONG_SELL
+        rec_type = (
+            RecommendationType.STRONG_BUY if direction == "buy" else RecommendationType.STRONG_SELL
+        )
         is_emittable = True
     elif strength_score >= 60:
         rec_type = RecommendationType.BUY if direction == "buy" else RecommendationType.SELL

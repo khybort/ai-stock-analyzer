@@ -52,22 +52,23 @@ class IStockDataClient(ABC):
         return Stock(
             id=None,
             symbol=symbol.upper(),
-            name=info.get('name', ''),
-            exchange=info.get('exchange', ''),
-            sector=info.get('sector'),
-            industry=info.get('industry'),
+            name=info.get("name", ""),
+            exchange=info.get("exchange", ""),
+            sector=info.get("sector"),
+            industry=info.get("industry"),
         )
 
     def to_stock_price_entity(self, stock_id: int, price_data: Dict[str, Any]) -> StockPrice:
         """Convert provider price dict to domain StockPrice entity."""
         from decimal import Decimal
+
         return StockPrice(
             stock_id=stock_id,
-            price=Decimal(str(price_data['price'])),
-            volume=price_data['volume'],
-            timestamp=price_data['timestamp'],
-            open_price=Decimal(str(price_data.get('open', price_data['price']))),
-            high_price=Decimal(str(price_data.get('high', price_data['price']))),
-            low_price=Decimal(str(price_data.get('low', price_data['price']))),
-            close_price=Decimal(str(price_data.get('close', price_data['price']))),
+            price=Decimal(str(price_data["price"])),
+            volume=price_data["volume"],
+            timestamp=price_data["timestamp"],
+            open_price=Decimal(str(price_data.get("open", price_data["price"]))),
+            high_price=Decimal(str(price_data.get("high", price_data["price"]))),
+            low_price=Decimal(str(price_data.get("low", price_data["price"]))),
+            close_price=Decimal(str(price_data.get("close", price_data["price"]))),
         )

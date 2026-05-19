@@ -10,6 +10,7 @@ import strawberry
 @strawberry.type
 class StockPriceType:
     """Stock price GraphQL type"""
+
     stock_id: int
     price: Decimal
     volume: int
@@ -24,6 +25,7 @@ class StockPriceType:
 @strawberry.type
 class StockType:
     """Stock GraphQL type"""
+
     id: int
     symbol: str
     name: str
@@ -33,4 +35,3 @@ class StockType:
     created_at: datetime
     current_price: Optional[StockPriceType] = None
     price_history: Optional[List[StockPriceType]] = None
-

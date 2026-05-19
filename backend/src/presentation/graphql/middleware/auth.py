@@ -20,12 +20,12 @@ async def get_current_user_from_token(token: str, db) -> Optional[dict]:
         user_id: int = payload.get("sub")
         if user_id is None:
             return None
-        
+
         user_repo = UserRepository(db)
         user = await user_repo.get_by_id(user_id)
         if not user:
             return None
-        
+
         return {
             "user_id": user.id,
             "role": user.role.value,
@@ -40,19 +40,18 @@ async def authenticate_graphql_request(info: Info) -> Optional[dict]:
     request = info.context.get("request")
     if not request:
         return None
-    
+
     # Get token from Authorization header
     auth_header = request.headers.get("Authorization")
     if not auth_header or not auth_header.startswith("Bearer "):
         return None
-    
+
     token = auth_header.split(" ")[1]
     db = info.context.get("db")
-    
+
     if not db:
         async for session in get_db():
             db = session
             break
-    
-    return await get_current_user_from_token(token, db)
 
+    return await get_current_user_from_token(token, db)

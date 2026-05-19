@@ -23,6 +23,7 @@ router = APIRouter()
 # Request / Response schemas
 # ---------------------------------------------------------------------------
 
+
 class BacktestRequest(BaseModel):
     symbol: str = Field(..., min_length=1, max_length=10, description="Ticker symbol, e.g. AAPL")
     strategy: str = Field(..., description="'sma_crossover' or 'rsi'")
@@ -73,7 +74,7 @@ class BacktestResultPayload(BaseModel):
 
 class BacktestStatusResponse(BaseModel):
     task_id: str
-    status: str                              # pending | running | completed | failed
+    status: str  # pending | running | completed | failed
     result: Optional[BacktestResultPayload] = None
     error: Optional[str] = None
 
@@ -81,6 +82,7 @@ class BacktestStatusResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
+
 
 @router.post(
     "",
@@ -161,8 +163,7 @@ async def get_backtest_status(
             )
         # Map raw equity_curve list-of-dicts to EquityPoint list
         equity_curve = [
-            EquityPoint(date=pt["date"], equity=pt["equity"])
-            for pt in raw.get("equity_curve", [])
+            EquityPoint(date=pt["date"], equity=pt["equity"]) for pt in raw.get("equity_curve", [])
         ]
         payload = BacktestResultPayload(
             symbol=raw["symbol"],
@@ -176,14 +177,10 @@ async def get_backtest_status(
             equity_curve=equity_curve,
             params=raw.get("params", {}),
         )
-        return BacktestStatusResponse(
-            task_id=task_id, status="completed", result=payload
-        )
+        return BacktestStatusResponse(task_id=task_id, status="completed", result=payload)
 
     if api_status == "failed":
         error_msg = str(async_result.result) if async_result.result else "Task failed"
-        return BacktestStatusResponse(
-            task_id=task_id, status="failed", error=error_msg
-        )
+        return BacktestStatusResponse(task_id=task_id, status="failed", error=error_msg)
 
     return BacktestStatusResponse(task_id=task_id, status=api_status)

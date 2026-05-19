@@ -103,7 +103,9 @@ async def _safe_cache_set(key: str, value: Dict[str, Any], ttl: int) -> None:
         pass
 
 
-async def _fetch_index_card(client: IStockDataClient, symbol: str, name: str) -> Optional[IndexCard]:
+async def _fetch_index_card(
+    client: IStockDataClient, symbol: str, name: str
+) -> Optional[IndexCard]:
     """Pull a quote + a short history slice to render the sparkline."""
     quote = await client.get_quote(symbol)
     history = await client.get_historical_data(symbol, period="5d", interval="1h")
@@ -210,9 +212,7 @@ async def get_intelligence_summary(_user: dict = Depends(get_current_user)):
 
     sector_changes = [float(q.get("change_percent", 0.0)) for q in sector_quotes.values() if q]
     breadth = (
-        sum(1 for c in sector_changes if c > 0) / len(sector_changes)
-        if sector_changes
-        else 0.5
+        sum(1 for c in sector_changes if c > 0) / len(sector_changes) if sector_changes else 0.5
     )
     spx_change = float((sp or {}).get("change_percent", 0.0))
     sentiment_score = max(-1.0, min(1.0, (spx_change / 2.0) * 0.5 + (breadth - 0.5) * 1.0))
@@ -224,7 +224,7 @@ async def get_intelligence_summary(_user: dict = Depends(get_current_user)):
     else:
         phase, headline = "Range-bound", "Mixed signals — markets in consolidation."
 
-    avg_sector = (statistics.mean(sector_changes) if sector_changes else 0.0)
+    avg_sector = statistics.mean(sector_changes) if sector_changes else 0.0
     body = (
         f"S&P 500 moved {spx_change:+.2f}% with {int(breadth * 100)}% of tracked sectors "
         f"showing positive flow (avg sector change {avg_sector:+.2f}%). The Precision Core engine "

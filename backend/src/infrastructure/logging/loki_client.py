@@ -18,7 +18,7 @@ class LokiClient:
         self.base_url = base_url or settings.LOKI_URL or "http://loki:3100"
         self.timeout = 30.0
         # Remove trailing slash if present
-        if self.base_url.endswith('/'):
+        if self.base_url.endswith("/"):
             self.base_url = self.base_url[:-1]
 
     async def query_logs(
@@ -30,13 +30,13 @@ class LokiClient:
     ) -> List[Dict[str, Any]]:
         """
         Query logs from Loki using LogQL
-        
+
         Args:
             query: LogQL query string
             limit: Maximum number of log entries to return
             start_time: Start time for query (default: 1 hour ago)
             end_time: End time for query (default: now)
-        
+
         Returns:
             List of log entries with metadata
         """
@@ -70,11 +70,13 @@ class LokiClient:
                             for value in stream["values"]:
                                 timestamp_ns, log_line = value
                                 timestamp = datetime.fromtimestamp(int(timestamp_ns) / 1e9)
-                                logs.append({
-                                    "timestamp": timestamp.isoformat(),
-                                    "message": log_line,
-                                    "labels": stream.get("stream", {}),
-                                })
+                                logs.append(
+                                    {
+                                        "timestamp": timestamp.isoformat(),
+                                        "message": log_line,
+                                        "labels": stream.get("stream", {}),
+                                    }
+                                )
 
                 # Sort by timestamp descending
                 logs.sort(key=lambda x: x["timestamp"], reverse=True)
@@ -92,12 +94,12 @@ class LokiClient:
     ) -> List[Dict[str, Any]]:
         """
         Get error logs from Loki
-        
+
         Args:
             service: Service name filter (e.g., 'backend', 'celery')
             limit: Maximum number of logs
             hours: Number of hours to look back
-        
+
         Returns:
             List of error log entries
         """
@@ -117,13 +119,13 @@ class LokiClient:
     ) -> List[Dict[str, Any]]:
         """
         Get logs for a specific service
-        
+
         Args:
             service: Service name
             level: Log level filter (INFO, WARNING, ERROR, DEBUG)
             limit: Maximum number of logs
             hours: Number of hours to look back
-        
+
         Returns:
             List of log entries
         """
@@ -142,12 +144,12 @@ class LokiClient:
     ) -> List[Dict[str, Any]]:
         """
         Get alert-related logs
-        
+
         Args:
             alert_name: Specific alert name to filter
             limit: Maximum number of logs
             hours: Number of hours to look back
-        
+
         Returns:
             List of alert log entries
         """
@@ -166,12 +168,12 @@ class LokiClient:
     ) -> Dict[str, Any]:
         """
         Get metrics from Loki (if using Loki for metrics)
-        
+
         Args:
             query: LogQL metric query
             start_time: Start time
             end_time: End time
-        
+
         Returns:
             Metrics data
         """
@@ -202,4 +204,3 @@ class LokiClient:
 
 # Singleton instance
 loki_client = LokiClient()
-

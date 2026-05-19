@@ -11,12 +11,12 @@ logger = logging.getLogger(__name__)
 
 class GeminiClient:
     """Google Gemini LLM client"""
-    
+
     @staticmethod
     def list_available_models(api_key: str) -> List[Dict[str, Any]]:
         """
         Dynamically fetch available Gemini models from Google API
-        
+
         Returns list of models with their details:
         - name: Model identifier
         - display_name: Human-readable name
@@ -26,27 +26,27 @@ class GeminiClient:
         try:
             genai.configure(api_key=api_key)
             models = genai.list_models()
-            
+
             available_models = []
             for model in models:
                 # Only include models that support generateContent
-                if 'generateContent' in model.supported_generation_methods:
+                if "generateContent" in model.supported_generation_methods:
                     model_info = {
-                        "name": model.name.replace('models/', ''),
-                        "display_name": model.display_name or model.name.replace('models/', ''),
-                        "description": getattr(model, 'description', ''),
+                        "name": model.name.replace("models/", ""),
+                        "display_name": model.display_name or model.name.replace("models/", ""),
+                        "description": getattr(model, "description", ""),
                         "supported_methods": list(model.supported_generation_methods),
-                        "input_token_limit": getattr(model, 'input_token_limit', None),
-                        "output_token_limit": getattr(model, 'output_token_limit', None),
+                        "input_token_limit": getattr(model, "input_token_limit", None),
+                        "output_token_limit": getattr(model, "output_token_limit", None),
                     }
                     available_models.append(model_info)
-            
+
             # Sort by name
-            available_models.sort(key=lambda x: x['name'])
-            
+            available_models.sort(key=lambda x: x["name"])
+
             logger.info(f"Found {len(available_models)} available Gemini models")
             return available_models
-            
+
         except Exception as e:
             logger.error(f"Error fetching Gemini models: {e}")
             # Return default models as fallback
@@ -70,7 +70,7 @@ class GeminiClient:
                     "supported_methods": ["generateContent"],
                 },
             ]
-    
+
     def __init__(self, api_key: str, model_name: str = "gemini-1.5-flash"):
         genai.configure(api_key=api_key)
         self.model_name = model_name
@@ -84,7 +84,7 @@ class GeminiClient:
                 self._model = genai.GenerativeModel(self.model_name)
             else:
                 raise e
-    
+
     async def analyze_stock(
         self,
         symbol: str,
@@ -114,19 +114,21 @@ class GeminiClient:
                     ctx["usage"] = {
                         "input_tokens": getattr(usage, "prompt_token_count", 0) or 0,
                         "output_tokens": getattr(usage, "candidates_token_count", 0) or 0,
-                        "cache_read_input_tokens": getattr(usage, "cached_content_token_count", 0) or 0,
+                        "cache_read_input_tokens": getattr(usage, "cached_content_token_count", 0)
+                        or 0,
                     }
 
             content = response.text
 
             # Enhanced JSON parsing with fallback
             from src.infrastructure.external.llm_client import LLMClient
+
             result = LLMClient._parse_response(content)
             result["model"] = self.model_name
             return result
         except Exception as e:
             raise Exception(f"Gemini API error: {str(e)}")
-    
+
     def _get_system_prompt(self, analysis_type: str) -> str:
         """Get system prompt based on analysis type"""
         prompts = {
@@ -155,7 +157,7 @@ class GeminiClient:
             ),
         }
         return prompts.get(analysis_type, prompts["comprehensive"])
-    
+
     def _get_default_prompt(
         self,
         analysis_type: str,
@@ -165,29 +167,29 @@ class GeminiClient:
         """Get optimized default user prompt with more context"""
         # Build comprehensive stock data string
         data_parts = []
-        
-        if stock_data.get('price'):
+
+        if stock_data.get("price"):
             data_parts.append(f"Current Price: ${stock_data['price']:.2f}")
-        if stock_data.get('volume'):
+        if stock_data.get("volume"):
             data_parts.append(f"Volume: {stock_data['volume']:,}")
-        if stock_data.get('sector'):
+        if stock_data.get("sector"):
             data_parts.append(f"Sector: {stock_data['sector']}")
-        if stock_data.get('industry'):
+        if stock_data.get("industry"):
             data_parts.append(f"Industry: {stock_data['industry']}")
-        if stock_data.get('market_cap'):
+        if stock_data.get("market_cap"):
             data_parts.append(f"Market Cap: ${stock_data['market_cap']:,}")
-        if stock_data.get('pe_ratio'):
+        if stock_data.get("pe_ratio"):
             data_parts.append(f"P/E Ratio: {stock_data['pe_ratio']:.2f}")
-        if stock_data.get('historical_prices'):
-            prices = stock_data['historical_prices']
+        if stock_data.get("historical_prices"):
+            prices = stock_data["historical_prices"]
             if len(prices) > 0:
                 price_change = ((prices[-1] - prices[0]) / prices[0] * 100) if prices[0] > 0 else 0
                 data_parts.append(f"30-day Price Change: {price_change:.2f}%")
-        if stock_data.get('price_change_30d'):
+        if stock_data.get("price_change_30d"):
             data_parts.append(f"30-day Price Change: {stock_data['price_change_30d']:.2f}%")
-        
+
         data_string = "\n".join(data_parts) if data_parts else "Limited data available"
-        
+
         return f"""
 Analyze the stock {symbol} ({stock_data.get('name', symbol)}) with the following data:
 
@@ -203,4 +205,3 @@ Please provide a detailed {analysis_type} analysis in JSON format with the follo
 
 Ensure all fields are included and the response is valid JSON.
 """
-

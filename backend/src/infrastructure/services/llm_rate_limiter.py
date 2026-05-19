@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 class LLMRateLimiter:
     """Rate limiter for LLM API calls per provider"""
-    
+
     # Provider-specific rate limits (requests per hour)
     PROVIDER_LIMITS = {
         LLMProvider.ANTHROPIC: 50,  # Claude has stricter limits
@@ -26,7 +26,7 @@ class LLMRateLimiter:
         LLMProvider.OPENAI: 50,  # Per user per hour
         LLMProvider.GEMINI: 40,
     }
-    
+
     @classmethod
     async def check_rate_limit(
         cls,
@@ -36,26 +36,26 @@ class LLMRateLimiter:
     ) -> bool:
         """
         Check if user can make LLM request for given provider
-        
+
         Args:
             user_id: User ID
             provider: LLM provider
             increment: Whether to increment counter if allowed
-            
+
         Returns:
             True if allowed, False otherwise
-            
+
         Raises:
             HTTPException if rate limit exceeded
         """
         # Get limits for provider
         provider_limit = cls.PROVIDER_LIMITS.get(provider, 50)
         user_limit = cls.USER_LIMITS.get(provider, 30)
-        
+
         # Check global provider limit (all users combined)
         provider_key = f"llm_rate_limit:provider:{provider.value}:hour:{datetime.utcnow().hour}"
         provider_count = await cache.get(provider_key) or 0
-        
+
         if int(provider_count) >= provider_limit:
             logger.warning(f"Global rate limit exceeded for provider {provider.value}")
             raise HTTPException(
@@ -67,11 +67,13 @@ class LLMRateLimiter:
                     "X-RateLimit-Limit": str(provider_limit),
                 },
             )
-        
+
         # Check user-specific limit
-        user_key = f"llm_rate_limit:user:{user_id}:provider:{provider.value}:hour:{datetime.utcnow().hour}"
+        user_key = (
+            f"llm_rate_limit:user:{user_id}:provider:{provider.value}:hour:{datetime.utcnow().hour}"
+        )
         user_count = await cache.get(user_key) or 0
-        
+
         if int(user_count) >= user_limit:
             logger.warning(f"User {user_id} rate limit exceeded for provider {provider.value}")
             raise HTTPException(
@@ -85,17 +87,17 @@ class LLMRateLimiter:
                     "X-RateLimit-Remaining": "0",
                 },
             )
-        
+
         # Increment counters if allowed
         if increment:
             await cache.increment(provider_key)
             await cache.expire(provider_key, 3600)  # 1 hour TTL
-            
+
             await cache.increment(user_key)
             await cache.expire(user_key, 3600)  # 1 hour TTL
-        
+
         return True
-    
+
     @classmethod
     async def get_rate_limit_status(
         cls,
@@ -105,13 +107,15 @@ class LLMRateLimiter:
         """Get current rate limit status for user and provider"""
         provider_limit = cls.PROVIDER_LIMITS.get(provider, 50)
         user_limit = cls.USER_LIMITS.get(provider, 30)
-        
+
         provider_key = f"llm_rate_limit:provider:{provider.value}:hour:{datetime.utcnow().hour}"
-        user_key = f"llm_rate_limit:user:{user_id}:provider:{provider.value}:hour:{datetime.utcnow().hour}"
-        
+        user_key = (
+            f"llm_rate_limit:user:{user_id}:provider:{provider.value}:hour:{datetime.utcnow().hour}"
+        )
+
         provider_count = int(await cache.get(provider_key) or 0)
         user_count = int(await cache.get(user_key) or 0)
-        
+
         return {
             "provider": provider.value,
             "provider_limit": provider_limit,
@@ -122,7 +126,7 @@ class LLMRateLimiter:
             "user_remaining": max(0, user_limit - user_count),
             "reset_at": (datetime.utcnow() + timedelta(hours=1)).isoformat(),
         }
-    
+
     @classmethod
     async def reset_rate_limit(
         cls,
@@ -143,4 +147,3 @@ class LLMRateLimiter:
             logger.warning("Resetting all LLM rate limits")
             # This would require pattern matching, which Redis supports with SCAN
             # For now, we'll just log a warning
-

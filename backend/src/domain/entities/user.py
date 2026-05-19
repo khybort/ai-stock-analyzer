@@ -6,6 +6,7 @@ from enum import Enum
 
 class UserRole(str, Enum):
     """User roles"""
+
     ADMIN = "admin"
     PREMIUM = "premium"
     FREE = "free"
@@ -13,7 +14,7 @@ class UserRole(str, Enum):
 
 class User:
     """User domain entity"""
-    
+
     def __init__(
         self,
         id: Optional[int],
@@ -29,21 +30,20 @@ class User:
         self.role = role
         self.created_at = created_at or datetime.utcnow()
         self.updated_at = updated_at or datetime.utcnow()
-    
+
     def is_admin(self) -> bool:
         """Check if user is admin"""
         return self.role == UserRole.ADMIN
-    
+
     def is_premium(self) -> bool:
         """Check if user is premium"""
         return self.role in [UserRole.ADMIN, UserRole.PREMIUM]
-    
+
     def can_create_unlimited_analyses(self) -> bool:
         """Check if user can create unlimited analyses"""
         return self.is_premium()
-    
+
     def update_role(self, new_role: UserRole) -> None:
         """Update user role"""
         self.role = new_role
         self.updated_at = datetime.utcnow()
-

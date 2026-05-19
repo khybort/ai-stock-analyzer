@@ -10,6 +10,7 @@ import strawberry
 @strawberry.type
 class RecommendationType:
     """Recommendation GraphQL type"""
+
     id: int
     stock_id: int
     user_id: int
@@ -17,4 +18,3 @@ class RecommendationType:
     confidence: Decimal
     reasoning: Optional[str] = None
     created_at: datetime
-

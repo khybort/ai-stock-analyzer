@@ -1,5 +1,15 @@
 """News article database model."""
-from sqlalchemy import Column, Integer, String, Text, DateTime, Numeric, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    Text,
+    DateTime,
+    Numeric,
+    ForeignKey,
+    Index,
+    UniqueConstraint,
+)
 from sqlalchemy.sql import func
 from src.infrastructure.database.base import Base
 
@@ -8,7 +18,9 @@ class NewsArticleModel(Base):
     __tablename__ = "news_articles"
 
     id = Column(Integer, primary_key=True, index=True)
-    stock_id = Column(Integer, ForeignKey("stocks.id", ondelete="CASCADE"), nullable=False, index=True)
+    stock_id = Column(
+        Integer, ForeignKey("stocks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     external_id = Column(String(512), nullable=False)
     title = Column(String(512), nullable=False)
     url = Column(String(1024), nullable=False)

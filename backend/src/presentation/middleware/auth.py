@@ -40,26 +40,26 @@ async def get_current_user(
         user_id: int = int(user_id_str)
     except JWTError:
         raise credentials_exception
-    
+
     # Get user from database
     user_repo = UserRepository(db)
     user = await user_repo.get_by_id(user_id)
     if not user:
         raise credentials_exception
-    
+
     return {"user_id": user.id, "role": user.role.value}
 
 
 def create_access_token(data: dict, expires_delta: Optional[int] = None) -> str:
     """Create JWT access token"""
     from datetime import datetime, timedelta
-    
+
     to_encode = data.copy()
     if expires_delta:
         expire = datetime.utcnow() + timedelta(minutes=expires_delta)
     else:
         expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    
+
     to_encode.update({"exp": expire, "iat": datetime.utcnow()})
     encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
     return encoded_jwt
@@ -68,10 +68,9 @@ def create_access_token(data: dict, expires_delta: Optional[int] = None) -> str:
 def create_refresh_token(data: dict) -> str:
     """Create JWT refresh token"""
     from datetime import datetime, timedelta
-    
+
     to_encode = data.copy()
     expire = datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
     to_encode.update({"exp": expire, "iat": datetime.utcnow(), "type": "refresh"})
     encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
     return encoded_jwt
-

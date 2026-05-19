@@ -47,13 +47,14 @@ class Financials:
     @classmethod
     def from_dict(cls, data: dict) -> "Financials":
         statements = [
-            FinancialStatement(**{k: v for k, v in s.items()})
-            for s in data.get("statements", [])
+            FinancialStatement(**{k: v for k, v in s.items()}) for s in data.get("statements", [])
         ]
         return cls(
             symbol=data["symbol"],
             statements=statements,
-            updated_at=date.fromisoformat(data["updated_at"]) if "updated_at" in data else date.today(),
+            updated_at=date.fromisoformat(data["updated_at"])
+            if "updated_at" in data
+            else date.today(),
         )
 
 

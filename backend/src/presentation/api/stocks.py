@@ -38,18 +38,19 @@ async def search_stocks(
             return StockListResponse(**cached)
     except Exception:
         pass  # Cache unavailable, continue without it
-    
+
     # Search from Yahoo Finance
     yahoo_client = get_stock_data_client()
     search_results = await yahoo_client.search_stocks(q, limit)
-    
+
     # Convert to Stock entities and save to database
     stock_repo = StockRepository(db)
     stocks = []
     from src.domain.value_objects.symbol import Symbol
+
     for result in search_results:
         try:
-            symbol_obj = Symbol(result['symbol'])
+            symbol_obj = Symbol(result["symbol"])
         except ValueError:
             # Skip symbols that don't match our pattern (e.g. unusual exotic
             # tickers from international exchanges) rather than failing the
@@ -61,13 +62,13 @@ async def search_stocks(
             if existing_stock:
                 stocks.append(existing_stock)
             else:
-                stock_entity = yahoo_client.to_stock_entity(result['symbol'], result)
+                stock_entity = yahoo_client.to_stock_entity(result["symbol"], result)
                 new_stock = await stock_repo.create(stock_entity)
                 stocks.append(new_stock)
         except Exception:
             # Per-symbol DB issues shouldn't kill the whole response.
             continue
-    
+
     response = StockListResponse(
         stocks=[
             StockResponse(
@@ -85,13 +86,13 @@ async def search_stocks(
         page=1,
         page_size=limit,
     )
-    
+
     # Cache for 5 minutes (if available)
     try:
         await cache.set(cache_key, response.dict(), ttl=300)
     except Exception:
         pass  # Cache unavailable, continue without it
-    
+
     return response
 
 
@@ -104,13 +105,13 @@ async def get_stock(
     """Get stock by symbol"""
     use_case = FetchStockDataUseCase(StockRepository(db))
     stock = await use_case.execute(symbol)
-    
+
     if not stock:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Stock {symbol} not found",
         )
-    
+
     return StockResponse(
         id=stock.id,
         symbol=stock.symbol,
@@ -137,21 +138,21 @@ async def get_stock_price(
             return StockPriceResponse(**cached_price)
     except Exception:
         cached_price = None  # Cache unavailable, continue without it
-    
+
     # Fetch from Yahoo Finance
     yahoo_client = get_stock_data_client()
     price_data = await yahoo_client.get_current_price(symbol)
-    
+
     if not price_data:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Price data not available for {symbol}",
         )
-    
+
     # Get or create stock
     use_case = FetchStockDataUseCase(StockRepository(db))
     stock = await use_case.execute(symbol)
-    
+
     if not stock:
         # Create stock from Yahoo data
         info = await yahoo_client.get_stock_info(symbol)
@@ -159,13 +160,13 @@ async def get_stock_price(
             stock = yahoo_client.to_stock_entity(symbol, info)
             stock_repo = StockRepository(db)
             stock = await stock_repo.create(stock)
-    
+
     # Save price to database
     if stock and stock.id:
         price_entity = yahoo_client.to_stock_price_entity(stock.id, price_data)
         stock_repo = StockRepository(db)
         await stock_repo.add_price(price_entity)
-    
+
     # Cache for 1 minute (optional - continue if cache unavailable)
     response_data = {
         "stock_id": stock.id if stock else 0,
@@ -181,7 +182,7 @@ async def get_stock_price(
         await cache.set(cache_key, response_data, ttl=60)
     except Exception:
         pass  # Cache unavailable, continue without it
-    
+
     return StockPriceResponse(**response_data)
 
 
@@ -225,7 +226,11 @@ def _derive_outlook(quote: dict, history: List[dict]) -> dict:
 
     long_change = (price - closes[0]) / max(closes[0], 1e-6) * 100
     short_change = (price - closes[-5]) / max(closes[-5], 1e-6) * 100
-    volatility = max(0.0, statistics.pstdev(closes[-20:]) / max(price, 1e-6) * 100) if len(closes) >= 20 else abs(long_change) / 4
+    volatility = (
+        max(0.0, statistics.pstdev(closes[-20:]) / max(price, 1e-6) * 100)
+        if len(closes) >= 20
+        else abs(long_change) / 4
+    )
 
     score = long_change * 0.5 + short_change * 0.5
     if score > 5:
@@ -317,21 +322,20 @@ async def get_stock_history(
             return cached_data
     except Exception:
         cached_data = None  # Cache unavailable, continue without it
-    
+
     yahoo_client = get_stock_data_client()
     history = await yahoo_client.get_historical_data(symbol, period, interval)
-    
+
     if not history:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Historical data not available for {symbol}",
         )
-    
+
     # Cache for 5 minutes (optional - continue if cache unavailable)
     try:
         await cache.set(cache_key, history, ttl=300)
     except Exception:
         pass  # Cache unavailable, continue without it
-    
-    return history
 
+    return history
