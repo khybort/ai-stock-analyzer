@@ -67,8 +67,8 @@ services:
   # Backend API (internal only — reached via Caddy at /api/*)
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: stock-analyzer-api
     depends_on:
       postgres:
@@ -96,8 +96,8 @@ services:
   # Celery Worker
   celery-worker:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: stock-analyzer-worker
     depends_on:
       postgres:
@@ -125,8 +125,8 @@ services:
   # Celery Beat (Scheduler)
   celery-beat:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: stock-analyzer-scheduler
     depends_on:
       postgres:

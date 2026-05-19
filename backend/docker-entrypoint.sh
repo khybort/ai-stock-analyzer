@@ -22,7 +22,26 @@ else
     echo "⏭️  RUN_MIGRATIONS=false — skipping migrations and seed."
 fi
 
-# Start the application
-echo "🎯 Starting FastAPI server..."
-exec "$@"
+# Pick what to run based on SERVICE_TYPE so the same image deploys as
+# web (FastAPI), worker (Celery worker), or beat (Celery beat scheduler).
+# Without SERVICE_TYPE we fall through to whatever CMD/args Docker passed —
+# that keeps local docker-compose (and `docker run`) working unchanged.
+case "${SERVICE_TYPE:-}" in
+    web)
+        echo "🎯 Starting FastAPI server..."
+        exec uvicorn src.main:app --host 0.0.0.0 --port "${PORT:-8000}"
+        ;;
+    worker)
+        echo "🎯 Starting Celery worker..."
+        exec celery -A src.infrastructure.scheduler.celery_app worker --loglevel=info
+        ;;
+    beat)
+        echo "🎯 Starting Celery beat scheduler..."
+        exec celery -A src.infrastructure.scheduler.celery_app beat --loglevel=info
+        ;;
+    *)
+        echo "🎯 Starting: $*"
+        exec "$@"
+        ;;
+esac
 

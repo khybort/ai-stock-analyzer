@@ -1,5 +1,8 @@
-# Multi-stage build for optimization
-FROM python:3.11-slim as builder
+# Multi-stage build for optimization.
+# Build context is the REPO ROOT so the same Dockerfile works from
+# docker-compose (context: .) and from Railway (root project deploy with
+# dockerfilePath = backend/Dockerfile). Hence every COPY uses backend/ prefix.
+FROM python:3.11-slim AS builder
 
 WORKDIR /app
 
@@ -10,7 +13,7 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements
-COPY requirements.txt .
+COPY backend/requirements.txt .
 
 # Install Python dependencies
 RUN pip install --no-cache-dir --user -r requirements.txt
@@ -33,10 +36,10 @@ COPY --from=builder /root/.local /root/.local
 ENV PATH=/root/.local/bin:$PATH
 
 # Copy application code
-COPY . .
+COPY backend/ .
 
 # Copy entrypoint script
-COPY docker-entrypoint.sh /usr/local/bin/
+COPY backend/docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # Create non-root user for security (but keep root for celery access)
