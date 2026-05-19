@@ -5,9 +5,8 @@
 #   - dev      → next dev with hot reload (used by docker-compose.override.yml)
 #   - runner   → production standalone server (used by docker-compose.yml)
 #
-# BuildKit cache mounts:
-#   - /root/.npm — npm download cache. Lockfile changes only re-download
-#     new/upgraded packages instead of the entire dependency tree.
+# Note: BuildKit cache mounts were tried but Railway's builder rejects them.
+# Local Docker still gets layer caching since lockfile is copied before src.
 
 FROM node:20.18-alpine AS base
 
@@ -19,8 +18,7 @@ RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
-RUN --mount=type=cache,id=npm-cache,target=/root/.npm \
-    npm ci --prefer-offline --no-audit --no-fund
+RUN npm ci --prefer-offline --no-audit --no-fund
 
 # ---------------------------------------------------------------------------
 # dev — `next dev` with the source tree bind-mounted from the host.
@@ -47,8 +45,7 @@ ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL} \
     NEXT_PUBLIC_WS_URL=${NEXT_PUBLIC_WS_URL} \
     NEXT_TELEMETRY_DISABLED=1
 
-RUN --mount=type=cache,id=next-cache,target=/app/.next/cache \
-    npm run build
+RUN npm run build
 
 # ---------------------------------------------------------------------------
 # runner — production image

@@ -4,11 +4,9 @@
 # docker-compose (context: .) and from Railway (root project deploy with
 # dockerfilePath = backend/Dockerfile). Hence every COPY uses backend/ prefix.
 #
-# BuildKit cache mounts:
-#   - /var/cache/apt + /var/lib/apt — apt-get update + install cached across
-#     builds, so repeated rebuilds skip re-downloading gcc/curl/etc.
-#   - /root/.cache/pip — pip wheel cache. requirements.txt changes only
-#     re-download new/upgraded packages.
+# Note: BuildKit cache mounts were tried but Railway's Metal builder rejects
+# them ("missing the cacheKey prefix from its id"). Local Docker still
+# benefits from layer caching (requirements.txt copied before source code).
 
 # ---------------------------------------------------------------------------
 # Stage 1 — builder: compile/install Python deps into /root/.local (--user)
@@ -17,16 +15,13 @@ FROM python:3.11.11-slim AS builder
 
 WORKDIR /app
 
-RUN --mount=type=cache,id=apt-cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,id=apt-lib,target=/var/lib/apt,sharing=locked \
-    rm -f /etc/apt/apt.conf.d/docker-clean && \
-    apt-get update && \
-    apt-get install -y --no-install-recommends gcc g++
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends gcc g++ && \
+    rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt .
 
-RUN --mount=type=cache,id=pip-cache,target=/root/.cache/pip \
-    pip install --user -r requirements.txt
+RUN pip install --no-cache-dir --user -r requirements.txt
 
 # ---------------------------------------------------------------------------
 # Stage 2 — runtime: slim image, only what's needed at runtime
@@ -35,11 +30,9 @@ FROM python:3.11.11-slim AS runtime
 
 WORKDIR /app
 
-RUN --mount=type=cache,id=apt-cache-runtime,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,id=apt-lib-runtime,target=/var/lib/apt,sharing=locked \
-    rm -f /etc/apt/apt.conf.d/docker-clean && \
-    apt-get update && \
-    apt-get install -y --no-install-recommends postgresql-client curl
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends postgresql-client curl && \
+    rm -rf /var/lib/apt/lists/*
 
 # Python packages from builder
 COPY --from=builder /root/.local /root/.local
