@@ -373,7 +373,7 @@ print a parsed summary:
 # One-time: copy the template, fill in admin creds
 cat > .env.production <<'INNER'
 PROD_API_URL=https://ai-stock-analyzer-production.up.railway.app
-ADMIN_EMAIL=admin@stockanalyzer.com
+ADMIN_EMAIL=admin@stockanalyzr.com
 ADMIN_PASSWORD=*****
 INNER
 

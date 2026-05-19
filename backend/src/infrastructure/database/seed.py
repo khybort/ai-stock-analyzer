@@ -4,7 +4,7 @@ Runs automatically via docker-entrypoint.sh before the server starts.
 Safe to re-run: skips creation if admin email already exists.
 
 Environment variables (all optional, fall back to safe defaults):
-  ADMIN_EMAIL     — defaults to admin@stockanalyzer.com
+  ADMIN_EMAIL     — defaults to admin@stockanalyzr.com
   ADMIN_PASSWORD  — defaults to Admin123!  (change in production)
 """
 import asyncio
@@ -21,7 +21,7 @@ from src.infrastructure.database.models.user import UserModel
 
 logger = logging.getLogger(__name__)
 
-ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@stockanalyzer.com")
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@stockanalyzr.com")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Admin123!")
 
 
