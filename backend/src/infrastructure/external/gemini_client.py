@@ -4,6 +4,8 @@ import google.generativeai as genai
 import json
 import logging
 
+from src.infrastructure.observability.llm_metrics import llm_call_timer
+
 logger = logging.getLogger(__name__)
 
 
@@ -89,25 +91,34 @@ class GeminiClient:
         stock_data: Dict[str, Any],
         analysis_type: str,
         prompt: Optional[str] = None,
+        operation: str = "stock_analysis",
     ) -> Dict[str, Any]:
         """Analyze stock using Gemini"""
         system_prompt = self._get_system_prompt(analysis_type)
         user_prompt = prompt or self._get_default_prompt(analysis_type, symbol, stock_data)
-        
+
         full_prompt = f"{system_prompt}\n\n{user_prompt}"
-        
+
         try:
-            response = self._model.generate_content(
-                full_prompt,
-                generation_config={
-                    "temperature": 0.7,
-                    "top_p": 0.9,
-                    "max_output_tokens": 2000,
-                },
-            )
-            
+            with llm_call_timer("gemini", self.model_name, operation) as ctx:
+                response = self._model.generate_content(
+                    full_prompt,
+                    generation_config={
+                        "temperature": 0.7,
+                        "top_p": 0.9,
+                        "max_output_tokens": 2000,
+                    },
+                )
+                usage = getattr(response, "usage_metadata", None)
+                if usage is not None:
+                    ctx["usage"] = {
+                        "input_tokens": getattr(usage, "prompt_token_count", 0) or 0,
+                        "output_tokens": getattr(usage, "candidates_token_count", 0) or 0,
+                        "cache_read_input_tokens": getattr(usage, "cached_content_token_count", 0) or 0,
+                    }
+
             content = response.text
-            
+
             # Enhanced JSON parsing with fallback
             from src.infrastructure.external.llm_client import LLMClient
             result = LLMClient._parse_response(content)

@@ -351,28 +351,46 @@ async def get_trading_signals(
     date_to: Optional[datetime] = Query(default=None, description="Filter signals until this date"),
     sort_by: Optional[str] = Query(default="strength-desc", pattern="^(strength-desc|strength-asc|confidence-desc|potential-desc|date-desc|date-asc)$", description="Sort order"),
     search: Optional[str] = Query(default=None, description="Search by symbol or stock name"),
+    min_confidence: Optional[float] = Query(default=None, ge=0.0, le=1.0, description="Minimum confidence (0.0-1.0)"),
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
     Get AI-generated trading signals from REAL analysis and recommendations
-    Based on actual completed analyses in the system
+    Based on actual completed analyses in the system. Returns the caller's
+    own recommendations PLUS system-generated signals (user_id IS NULL).
     """
+    from src.config import settings as cfg
+
     user_id = current_user["user_id"]
-    
+
+    # Default min_confidence to the configured signal threshold so the dashboard
+    # only sees high-quality signals.
+    effective_min_confidence = (
+        min_confidence if min_confidence is not None else cfg.SIGNAL_MIN_CONFIDENCE
+    )
+
     # Get real recommendations from database
     recommendation_repo = RecommendationRepository(db)
     analysis_repo = AnalysisRepository(db)
-    
+
     # Get recent recommendations for all stocks
-    from sqlalchemy import select, desc
+    from sqlalchemy import select, desc, or_
     from src.infrastructure.database.models.recommendation import RecommendationModel
     from src.infrastructure.database.models.stock import StockModel
-    
-    # Join with stocks to get symbol and name
+
+    # Restrict to caller's own recs OR system-generated signals (user_id IS NULL).
+    # min_confidence filter also applied at the SQL layer for efficiency.
     query = (
         select(RecommendationModel, StockModel)
         .join(StockModel, RecommendationModel.stock_id == StockModel.id)
+        .where(
+            or_(
+                RecommendationModel.user_id == user_id,
+                RecommendationModel.user_id.is_(None),
+            ),
+            RecommendationModel.confidence >= effective_min_confidence,
+        )
         .order_by(desc(RecommendationModel.created_at))
         .limit(limit * 2)
     )

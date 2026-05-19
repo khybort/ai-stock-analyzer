@@ -173,10 +173,11 @@ temp/
 local_config.yml
 local_config.yaml
 
-# LLM models (if storing locally)
+# LLM models (if storing locally) — only at repo root to avoid eating the
+# backend/src/infrastructure/database/models/ python package.
 *.bin
 *.gguf
-models/
+/models/
 *.model
 
 # Monitoring data

@@ -11,7 +11,7 @@ class RecommendationModel(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     stock_id = Column(Integer, ForeignKey("stocks.id"), nullable=False, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     recommendation_type = Column(SQLEnum(RecommendationType), nullable=False)
     score = Column(Numeric(5, 2), nullable=False)
     reasoning = Column(Text, nullable=False)

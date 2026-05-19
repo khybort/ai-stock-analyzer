@@ -115,6 +115,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
+      - SERVICE_TYPE=celery-worker
       - DATABASE_URL=postgresql+asyncpg://user:password@postgres:5432/stock_analyzer
       - REDIS_URL=redis://redis:6379/0
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
@@ -129,9 +130,13 @@ services:
       - FINNHUB_API_KEY=${FINNHUB_API_KEY:-}
       - BRAVE_API_KEY=${BRAVE_API_KEY:-}
       - BRAVE_SEARCH_ENABLED=${BRAVE_SEARCH_ENABLED:-true}
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus_multiproc
+      - PROMETHEUS_PORT=9100
     command: celery -A src.infrastructure.scheduler.celery_app worker --loglevel=info
     networks:
       - app-network
+    expose:
+      - "9100"
     healthcheck:
       test: ["CMD", "celery", "-A", "src.infrastructure.scheduler.celery_app", "inspect", "ping"]
       interval: 30s
@@ -150,6 +155,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      - SERVICE_TYPE=celery-beat
       - DATABASE_URL=postgresql+asyncpg://user:password@postgres:5432/stock_analyzer
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
@@ -180,6 +186,52 @@ services:
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:3100/ready"]
       interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Prometheus - scrapes /metrics from backend + celery worker, stores
+  # time-series for LLM token consumption, cost, latency.
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: stock-analyzer-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=14d
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Grafana - dashboards for LLM tokens/cost + log explorer (via Loki).
+  grafana:
+    image: grafana/grafana:latest
+    container_name: stock-analyzer-grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/health"]
+      interval: 30s
       timeout: 5s
       retries: 3
 
@@ -256,5 +308,7 @@ volumes:
   postgres_data:
   redis_data:
   loki_data:
+  prometheus_data:
+  grafana_data:
   caddy_data:
   caddy_config:

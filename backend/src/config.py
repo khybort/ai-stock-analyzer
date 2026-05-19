@@ -92,6 +92,18 @@ class Settings(BaseSettings):
     BRAVE_RESULTS_PER_QUERY: int = 10
     BRAVE_RATE_LIMIT_SEC: float = 1.1
 
+    # Live signal discovery pipeline — scans market for high-confidence
+    # technical setups and emits system recommendations to all dashboards.
+    SIGNAL_DISCOVERY_ENABLED: bool = True
+    SIGNAL_UNIVERSE_TARGET_SIZE: int = 150
+    SIGNAL_MIN_CONFIDENCE: float = 0.60
+    SIGNAL_MIN_PRICE: float = 1.0
+    SIGNAL_MIN_AVG_VOLUME: int = 500_000
+    SIGNAL_COOLDOWN_HOURS: int = 4
+    SIGNAL_LLM_ENRICH_TOP_N: int = 5  # 0 disables LLM enrichment
+    SIGNAL_MAX_EMITTED_PER_CYCLE: int = 30
+    SIGNAL_PER_SYMBOL_DELAY_SEC: float = 0.3  # rate-limit safety vs Yahoo
+
     class Config:
         env_file = ".env"
         case_sensitive = True

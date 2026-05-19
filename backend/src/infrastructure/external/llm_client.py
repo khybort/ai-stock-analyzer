@@ -4,6 +4,7 @@ from typing import Optional, Dict, Any, List
 import openai
 from anthropic import Anthropic
 from src.config import settings
+from src.infrastructure.observability.llm_metrics import llm_call_timer
 
 logger = logging.getLogger(__name__)
 
@@ -40,36 +41,47 @@ class LLMClient:
         stock_data: Dict[str, Any],
         analysis_type: str,
         prompt: Optional[str] = None,
+        operation: str = "stock_analysis",
     ) -> Dict[str, Any]:
         """Analyze stock using LLM"""
         system_prompt = self._get_system_prompt(analysis_type)
         user_prompt = prompt or self._get_default_prompt(analysis_type, symbol, stock_data)
-        
+
         if self.provider == "openai":
-            return await self._analyze_with_openai(system_prompt, user_prompt)
+            return await self._analyze_with_openai(system_prompt, user_prompt, operation=operation)
         else:
-            return await self._analyze_with_anthropic(system_prompt, user_prompt)
+            return await self._analyze_with_anthropic(system_prompt, user_prompt, operation=operation)
     
     async def _analyze_with_openai(
         self,
         system_prompt: str,
         user_prompt: str,
+        operation: str = "unknown",
     ) -> Dict[str, Any]:
         """Analyze with OpenAI"""
         try:
-            response = self._openai_client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                temperature=0.7,
-                max_tokens=2000,
-            )
-            
+            with llm_call_timer("openai", self.model, operation) as ctx:
+                response = self._openai_client.chat.completions.create(
+                    model=self.model,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    temperature=0.7,
+                    max_tokens=2000,
+                )
+                usage = getattr(response, "usage", None)
+                if usage is not None:
+                    ctx["usage"] = {
+                        "input_tokens": getattr(usage, "prompt_tokens", 0) or 0,
+                        "output_tokens": getattr(usage, "completion_tokens", 0) or 0,
+                        "cache_read_input_tokens": (
+                            (getattr(usage, "prompt_tokens_details", None) or {}).get("cached_tokens", 0)
+                            if hasattr(usage, "prompt_tokens_details") else 0
+                        ),
+                    }
+
             content = response.choices[0].message.content
-            
-            # Enhanced JSON parsing with fallback
             return LLMClient._parse_response(content)
         except Exception as e:
             raise Exception(f"OpenAI API error: {str(e)}")
@@ -80,6 +92,7 @@ class LLMClient:
         user_prompt: str,
         enable_web_search: bool = False,
         max_web_search_uses: int = 3,
+        operation: str = "unknown",
     ) -> Dict[str, Any]:
         """Analyze with Anthropic, optionally letting the model use web_search."""
         try:
@@ -99,7 +112,16 @@ class LLMClient:
                         "max_uses": max_web_search_uses,
                     }
                 ]
-            message = self._anthropic_client.messages.create(**kwargs)
+            with llm_call_timer("anthropic", self.model, operation) as ctx:
+                message = self._anthropic_client.messages.create(**kwargs)
+                usage = getattr(message, "usage", None)
+                if usage is not None:
+                    ctx["usage"] = {
+                        "input_tokens": getattr(usage, "input_tokens", 0) or 0,
+                        "output_tokens": getattr(usage, "output_tokens", 0) or 0,
+                        "cache_creation_input_tokens": getattr(usage, "cache_creation_input_tokens", 0) or 0,
+                        "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", 0) or 0,
+                    }
 
             # Collect text from all content blocks (web_search produces extra blocks).
             text_parts: List[str] = []
@@ -166,9 +188,10 @@ Return JSON exactly in this shape:
                 system_prompt,
                 user_prompt,
                 enable_web_search=web_search,
+                operation="news_sentiment",
             )
         # OpenAI / others — web_search not supported, fall back to text-only.
-        return await self._analyze_with_openai(system_prompt, user_prompt)
+        return await self._analyze_with_openai(system_prompt, user_prompt, operation="news_sentiment")
     
     def _get_system_prompt(self, analysis_type: str) -> str:
         """Get system prompt based on analysis type"""

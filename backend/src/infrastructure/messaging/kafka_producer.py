@@ -127,6 +127,28 @@ class KafkaProducerService:
             key=str(user_id),
         )
 
+    def publish_market_update(self, payload: Dict[str, Any]):
+        """Publish a generic market-update event.
+
+        Called by signal/scan tasks (daily summary, watchdog alerts, news
+        signal, etc.). Consumers fan out to dashboards/WebSocket.
+        """
+        msg = dict(payload)
+        msg.setdefault("timestamp", datetime.utcnow().isoformat())
+        return self.publish(topic="market-updates", message=msg)
+
+    def publish_signal_generated(self, symbol: str, signal: Dict[str, Any]):
+        """Publish a newly-generated trading signal to the market-updates topic.
+
+        Dashboards subscribed via WebSocket invalidate their `signals` query
+        on receipt of the event.
+        """
+        return self.publish_market_update({
+            "type": "signal_generated",
+            "symbol": symbol,
+            **signal,
+        })
+
 
 # Global producer instance
 kafka_producer = KafkaProducerService()

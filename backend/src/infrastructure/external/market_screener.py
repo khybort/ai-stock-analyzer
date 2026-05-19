@@ -330,6 +330,54 @@ class MarketScreener:
         
         return sector_stocks[:count]
     
+    async def discover_universe(self, target: int = 150) -> List[str]:
+        """Build a broad symbol universe for signal scanning.
+
+        Union of trending + day_gainers + day_losers + most_actives +
+        undervalued_growth + aggressive_small_caps + small_cap_gainers.
+        Returns deduped symbols, capped to `target`. Symbols only — no quotes —
+        so downstream worker fetches OHLCV per symbol independently.
+        """
+        async def safe_screener(name: str, count: int) -> List[Dict[str, Any]]:
+            try:
+                return await self.get_screener(name, count)
+            except Exception as e:
+                logger.warning(f"discover_universe screener {name} failed: {e}")
+                return []
+
+        # Pull in parallel — each request hits Yahoo independently
+        trending_task = self.get_trending(30)
+        screeners = [
+            ("day_gainers", 30),
+            ("day_losers", 25),
+            ("most_actives", 30),
+            ("undervalued_growth_stocks", 25),
+            ("aggressive_small_caps", 20),
+            ("small_cap_gainers", 20),
+        ]
+        screener_tasks = [safe_screener(name, count) for name, count in screeners]
+
+        results = await asyncio.gather(trending_task, *screener_tasks, return_exceptions=True)
+
+        seen: set[str] = set()
+        ordered: List[str] = []
+        # Trending first (highest priority)
+        for batch in results:
+            if isinstance(batch, Exception) or not batch:
+                continue
+            for entry in batch:
+                sym = (entry.get("symbol") or "").upper().strip()
+                if not sym or sym in seen:
+                    continue
+                # Skip obvious crypto / futures / indices (Yahoo returns ^GSPC etc.)
+                if sym.startswith("^") or "=" in sym or "-USD" in sym:
+                    continue
+                seen.add(sym)
+                ordered.append(sym)
+                if len(ordered) >= target:
+                    return ordered
+        return ordered
+
     def get_available_screeners(self) -> Dict[str, str]:
         """Get list of available screener types"""
         return self.SCREENER_TYPES.copy()

@@ -45,15 +45,9 @@ def run_async(coro):
             asyncio.set_event_loop(loop)
 
         try:
-            # Reset connection pool tied to a stale event loop. close=False
-            # abandons the old connections without trying to close them in
-            # the wrong loop (which would itself raise "different loop").
-            try:
-                from src.infrastructure.database.base import engine
-                loop.run_until_complete(engine.dispose(close=False))
-            except Exception as dispose_err:
-                logger.debug(f"engine.dispose() skipped: {dispose_err}")
-
+            # NullPool is used in celery workers (see base.py — selected by
+            # SERVICE_TYPE env), so connections aren't shared across loops —
+            # no manual dispose needed.
             return loop.run_until_complete(coro)
         finally:
             if loop and not loop.is_closed():
@@ -1548,6 +1542,193 @@ def fetch_news_for_symbol(self, symbol: str, include_brave: bool = False):
     except Exception as e:
         logger.error(f"fetch_news_for_symbol error for {symbol}: {e}", exc_info=True)
         return {"status": "error", "error": str(e), "symbol": symbol}
+
+
+# ============================================================================
+# LIVE SIGNAL DISCOVERY PIPELINE
+# ============================================================================
+
+@celery_app.task(name="discover_market_signals", bind=True, max_retries=1)
+def discover_market_signals(self):
+    """Top-level signal discovery: assemble universe, fan-out evaluations."""
+    logger.info("🎯 Signal discovery cycle starting...")
+
+    async def _run():
+        from src.config import settings as cfg
+        from src.infrastructure.services.signal_generator import discover_candidates
+
+        if not cfg.SIGNAL_DISCOVERY_ENABLED:
+            return {"status": "disabled"}
+
+        async with AsyncSessionLocal() as session:
+            symbols = await discover_candidates(session)
+
+        if not symbols:
+            return {"status": "skipped", "reason": "empty_universe"}
+
+        # Cap evaluation count to a reasonable bound (avoids worker storms);
+        # we won't emit more than SIGNAL_MAX_EMITTED_PER_CYCLE anyway.
+        for symbol in symbols:
+            try:
+                evaluate_signal_candidate.delay(symbol)
+            except Exception as e:
+                logger.warning(f"Failed to queue signal evaluation for {symbol}: {e}")
+        logger.info(f"🎯 Signal discovery: {len(symbols)} candidates queued")
+        return {"status": "success", "candidates": len(symbols)}
+
+    try:
+        return run_async(_run())
+    except Exception as e:
+        logger.error(f"discover_market_signals error: {e}", exc_info=True)
+        return {"status": "error", "error": str(e)}
+
+
+@celery_app.task(name="evaluate_signal_candidate", bind=True, max_retries=1, default_retry_delay=30)
+def evaluate_signal_candidate(self, symbol: str):
+    """Evaluate one symbol; persist + publish signal if it passes the gate."""
+    async def _run():
+        from src.config import settings as cfg
+        from src.infrastructure.services.signal_generator import evaluate_symbol
+
+        # Smooth Yahoo request cadence across the fan-out
+        await asyncio.sleep(cfg.SIGNAL_PER_SYMBOL_DELAY_SEC)
+
+        async with AsyncSessionLocal() as session:
+            try:
+                rec, gate, evaluation = await evaluate_symbol(session, symbol)
+            except Exception as e:
+                logger.warning(f"evaluate_symbol({symbol}) raised: {e}")
+                return {"status": "error", "symbol": symbol, "error": str(e)}
+
+        if rec is None:
+            reason = gate.reason if gate else "unknown"
+            logger.debug(f"Evaluated {symbol}: → gated ({reason})")
+            return {"status": "gated", "symbol": symbol, "reason": reason}
+
+        logger.info(
+            f"✅ Signal {rec.recommendation_type.value.upper()} {symbol}: "
+            f"score={float(rec.score):.1f} confidence={float(rec.confidence):.2f}"
+        )
+
+        # Publish to Kafka so connected dashboards refresh
+        try:
+            kafka_producer.publish_signal_generated(symbol, {
+                "id": rec.id,
+                "symbol": symbol,
+                "signal_type": rec.recommendation_type.value,
+                "score": float(rec.score),
+                "confidence": float(rec.confidence),
+                "reasoning": rec.reasoning,
+                "created_at": rec.created_at.isoformat() if rec.created_at else None,
+            })
+        except Exception as e:
+            logger.debug(f"kafka publish failed for {symbol}: {e}")
+
+        return {
+            "status": "success",
+            "symbol": symbol,
+            "signal_type": rec.recommendation_type.value,
+            "score": float(rec.score),
+            "confidence": float(rec.confidence),
+        }
+
+    try:
+        return run_async(_run())
+    except Exception as e:
+        logger.error(f"evaluate_signal_candidate({symbol}) error: {e}", exc_info=True)
+        return {"status": "error", "symbol": symbol, "error": str(e)}
+
+
+@celery_app.task(name="enrich_top_signals_with_llm", bind=True, max_retries=1)
+def enrich_top_signals_with_llm(self, lookback_minutes: int = 30):
+    """LLM-narrate the top-N freshest system signals.
+
+    Pulls the most recent system recommendations (user_id IS NULL) created in
+    the last `lookback_minutes` and updates their reasoning with a 2-3
+    sentence narrative produced by Anthropic with web_search.
+    """
+    async def _run():
+        from src.config import settings as cfg
+
+        if cfg.SIGNAL_LLM_ENRICH_TOP_N <= 0 or not cfg.ANTHROPIC_API_KEY:
+            return {"status": "skipped"}
+
+        from datetime import datetime, timedelta
+        from sqlalchemy import select, desc
+        from src.infrastructure.database.models.recommendation import RecommendationModel
+        from src.infrastructure.database.repositories.recommendation_repository import (
+            RecommendationRepository,
+        )
+        from src.infrastructure.database.repositories.stock_repository import StockRepository
+        from src.infrastructure.external.llm_client import LLMClient
+
+        cutoff = datetime.utcnow() - timedelta(minutes=lookback_minutes)
+
+        async with AsyncSessionLocal() as session:
+            rec_repo = RecommendationRepository(session)
+            stock_repo = StockRepository(session)
+
+            stmt = (
+                select(RecommendationModel)
+                .where(
+                    RecommendationModel.user_id.is_(None),
+                    RecommendationModel.created_at >= cutoff,
+                )
+                .order_by(desc(RecommendationModel.confidence), desc(RecommendationModel.score))
+                .limit(cfg.SIGNAL_LLM_ENRICH_TOP_N)
+            )
+            result = await session.execute(stmt)
+            top_models = result.scalars().all()
+
+            llm = LLMClient(provider="anthropic")
+            updated = 0
+            for model in top_models:
+                stock = await stock_repo.get_by_id(model.stock_id)
+                if not stock:
+                    continue
+                snippet = (model.reasoning or "")[:400]
+                system_prompt = (
+                    "You are a concise market analyst. Given a technical signal "
+                    "summary, write a 2-3 sentence narrative explaining likely "
+                    "drivers (catalysts, sector context). Reply in plain text, "
+                    "no JSON, no markdown."
+                )
+                user_prompt = (
+                    f"Symbol: {stock.symbol} ({stock.name})\n"
+                    f"Signal: {model.recommendation_type.upper() if isinstance(model.recommendation_type, str) else model.recommendation_type.value.upper()}\n"
+                    f"Score: {float(model.score):.0f}/100, Confidence: {float(model.confidence):.2f}\n"
+                    f"Technical summary: {snippet}\n\n"
+                    "Optionally use web_search to verify a recent catalyst."
+                )
+                try:
+                    enriched = await llm._analyze_with_anthropic(
+                        system_prompt,
+                        user_prompt,
+                        enable_web_search=cfg.NEWS_ANALYSIS_ENABLE_WEB_SEARCH,
+                    )
+                    narrative = None
+                    if isinstance(enriched, dict):
+                        narrative = enriched.get("analysis") or enriched.get("summary")
+                    if narrative and isinstance(narrative, str):
+                        merged = f"{snippet}\n\nAnalyst note: {narrative.strip()}"
+                        # Update the existing recommendation
+                        rec_entity = await rec_repo.get_by_id(model.id)
+                        if rec_entity:
+                            rec_entity.reasoning = merged[:2000]
+                            await rec_repo.update(rec_entity)
+                            updated += 1
+                except Exception as e:
+                    logger.debug(f"LLM enrich failed for {stock.symbol}: {e}")
+                    continue
+
+            await session.commit()
+            return {"status": "success", "updated": updated, "candidates": len(top_models)}
+
+    try:
+        return run_async(_run())
+    except Exception as e:
+        logger.error(f"enrich_top_signals_with_llm error: {e}", exc_info=True)
+        return {"status": "error", "error": str(e)}
 
 
 @celery_app.task(name="analyze_news_sentiment_task", bind=True, max_retries=2, default_retry_delay=120)

@@ -22,6 +22,18 @@ import asyncio
 logger = setup_logging()
 
 
+def _run_consumer_sync(consumer):
+    """Run the (synchronous) Kafka consumer loop inside its own event loop."""
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    try:
+        loop.run_until_complete(consumer.start_consuming())
+    except Exception as e:
+        logger.error(f"Kafka consumer thread crashed: {e}", exc_info=True)
+    finally:
+        loop.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan events"""
@@ -43,16 +55,25 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Failed to connect to Kafka: {e}")
     
-    # Start Kafka consumer in background (optional)
-    # from src.infrastructure.messaging.kafka_consumer import KafkaConsumerService, EventHandlers
-    # consumer = KafkaConsumerService(
-    #     topics=["stock-updates", "analysis-completed", "schedule-triggers", "notifications"]
-    # )
-    # consumer.register_handler("stock-updates", EventHandlers.handle_stock_update)
-    # consumer.register_handler("analysis-completed", EventHandlers.handle_analysis_completed)
-    # consumer.register_handler("schedule-triggers", EventHandlers.handle_schedule_trigger)
-    # consumer.register_handler("notifications", EventHandlers.handle_notification)
-    # asyncio.create_task(consumer.start_consuming())
+    # Start Kafka consumer in background — fans out events to WebSocket
+    # subscribers (live signal feed, news_signal, notifications, etc.).
+    consumer = None
+    if settings.KAFKA_ENABLED:
+        try:
+            from src.infrastructure.messaging.kafka_consumer import KafkaConsumerService, EventHandlers
+            consumer = KafkaConsumerService(
+                topics=["market-updates", "stock-updates", "analysis-completed", "notifications"],
+                group_id=f"{settings.KAFKA_GROUP_ID}-api",
+            )
+            consumer.register_handler("market-updates", EventHandlers.handle_market_update)
+            consumer.register_handler("stock-updates", EventHandlers.handle_stock_update)
+            consumer.register_handler("analysis-completed", EventHandlers.handle_analysis_completed)
+            consumer.register_handler("notifications", EventHandlers.handle_notification)
+            # start_consuming is a synchronous blocking loop — run in a thread
+            asyncio.create_task(asyncio.to_thread(_run_consumer_sync, consumer))
+            logger.info("Kafka consumer started for market-updates + stock-updates + analysis-completed + notifications")
+        except Exception as e:
+            logger.warning(f"Failed to start Kafka consumer: {e}")
     
     yield
     
@@ -105,6 +126,14 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 app.add_middleware(SecurityHeadersMiddleware)
+
+# Prometheus metrics endpoint (LLM tokens, costs, latency — see
+# infrastructure/observability/llm_metrics.py). Mounted at /metrics for
+# Prometheus to scrape.
+from prometheus_client import make_asgi_app
+# Importing the metrics module registers the collectors at import-time.
+from src.infrastructure.observability import llm_metrics  # noqa: F401
+app.mount("/metrics", make_asgi_app())
 
 # Include routers
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)

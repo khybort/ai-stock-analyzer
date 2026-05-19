@@ -179,6 +179,22 @@ class EventHandlers:
                 )
     
     @staticmethod
+    async def handle_market_update(message: Dict[str, Any]):
+        """Handle market-update events (signal_generated, news_signal, etc.).
+
+        Broadcasts the event to all connected WebSocket dashboards so they
+        can refresh their feeds without polling delay.
+        """
+        from src.presentation.websocket.manager import manager
+
+        event_type = message.get("type") or "market_update"
+        logger.info(f"Market update event: {event_type} for {message.get('symbol', '?')}")
+        await manager.broadcast({
+            "event": event_type,
+            "data": message,
+        })
+
+    @staticmethod
     async def handle_notification(message: Dict[str, Any]):
         """Handle notification event"""
         from src.presentation.websocket.manager import manager

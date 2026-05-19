@@ -1,7 +1,32 @@
 """Celery application setup with built-in market scanners"""
+import os
+import shutil
 from celery import Celery
 from celery.schedules import crontab
+from celery.signals import worker_init, worker_process_init, worker_shutdown
 from src.config import settings
+
+
+# Prometheus multiprocess mode — each fork worker writes its counters to
+# shared mmap files in PROMETHEUS_MULTIPROC_DIR; the master serves the
+# aggregated /metrics on port 9100.
+def _setup_prometheus_multiproc():
+    """Idempotent: clean & create the multiproc dir before celery starts."""
+    mp_dir = os.environ.get("PROMETHEUS_MULTIPROC_DIR")
+    if not mp_dir:
+        return
+    # Wipe stale files from a previous run (otherwise old counters re-emit).
+    if os.path.isdir(mp_dir):
+        for entry in os.listdir(mp_dir):
+            try:
+                os.remove(os.path.join(mp_dir, entry))
+            except OSError:
+                pass
+    else:
+        os.makedirs(mp_dir, exist_ok=True)
+
+
+_setup_prometheus_multiproc()
 
 celery_app = Celery(
     "stock_analyzer",
@@ -9,6 +34,43 @@ celery_app = Celery(
     backend=settings.CELERY_RESULT_BACKEND,
     include=['src.infrastructure.scheduler.tasks'],
 )
+
+
+@worker_init.connect
+def _start_metrics_server(sender=None, **kwargs):
+    """Expose aggregated Prometheus metrics on the celery worker master."""
+    port = int(os.environ.get("PROMETHEUS_PORT", "9100"))
+    if not os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        return
+    try:
+        from prometheus_client import CollectorRegistry, start_http_server, multiprocess
+        # Ensure the metric module is imported once so collectors register
+        # in every fork via copy-on-write.
+        from src.infrastructure.observability import llm_metrics  # noqa: F401
+
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry)
+        start_http_server(port, registry=registry)
+    except Exception as e:  # pragma: no cover
+        import logging
+        logging.getLogger(__name__).warning(f"Failed to start metrics HTTP server: {e}")
+
+
+@worker_process_init.connect
+def _import_metrics_in_fork(sender=None, **kwargs):
+    """Force import so fork workers register their metric collectors too."""
+    try:
+        from src.infrastructure.observability import llm_metrics  # noqa: F401
+    except Exception:
+        pass
+
+
+@worker_shutdown.connect
+def _cleanup_metrics_files(sender=None, **kwargs):
+    """Remove stale multiprocess files when worker exits cleanly."""
+    mp_dir = os.environ.get("PROMETHEUS_MULTIPROC_DIR")
+    if mp_dir and os.path.isdir(mp_dir):
+        shutil.rmtree(mp_dir, ignore_errors=True)
 
 celery_app.conf.update(
     task_serializer="json",
@@ -99,6 +161,28 @@ celery_app.conf.update(
         'fetch-news-hourly': {
             'task': 'fetch_news_for_watched_stocks',
             'schedule': crontab(minute=15),
+        },
+
+        # ============================================================
+        # LIVE SIGNAL DISCOVERY
+        # ============================================================
+        # Market hours (Mon-Fri 14:00-21:00 UTC == 9:30 EDT - 16:00 EDT):
+        # every 20 minutes. Tight cadence to catch intraday setups quickly.
+        'discover-signals-market-hours': {
+            'task': 'discover_market_signals',
+            'schedule': crontab(minute='*/20', hour='14-21', day_of_week='1-5'),
+        },
+        # Off-hours (overnight + weekends): every 60 minutes. News-catalyst
+        # driven signals (price indicators stable while market is closed).
+        'discover-signals-off-hours': {
+            'task': 'discover_market_signals',
+            'schedule': crontab(minute=30, hour='0-13,22-23', day_of_week='*'),
+        },
+        # LLM enrichment runs 2 minutes after discovery to narrate top-5
+        # fresh signals.
+        'enrich-top-signals': {
+            'task': 'enrich_top_signals_with_llm',
+            'schedule': crontab(minute='2,22,42', hour='14-21', day_of_week='1-5'),
         },
     },
 )

@@ -7,9 +7,9 @@
  *  - 8/4 split: watchlist DataTable + AIInsightBlock OR AI Signals feed
  *  - SectorHeatmap below
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import MainLayout from '@/presentation/layouts/MainLayout';
 import { ApiClient } from '@/infrastructure/clients/ApiClient';
 import { AuthService } from '@/infrastructure/services/AuthService';
@@ -81,6 +81,49 @@ function formatIndexValue(value: number): string {
 }
 
 export default function DashboardPage() {
+  const queryClient = useQueryClient();
+
+  // Live signal push — subscribe to backend WS and invalidate the signals
+  // query when a new signal_generated event arrives. Falls back gracefully
+  // when WS isn't reachable (the 30s polling on the same query covers it).
+  useEffect(() => {
+    let cancelled = false;
+    let ws: WebSocket | null = null;
+
+    const connect = async () => {
+      const token = await authService.getAccessToken();
+      if (!token || cancelled) return;
+      const wsBase =
+        process.env.NEXT_PUBLIC_WS_URL ||
+        (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/^http/, 'ws');
+      try {
+        ws = new WebSocket(`${wsBase}/ws?token=${encodeURIComponent(token)}`);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            const eventName = msg.event || msg.type;
+            if (eventName === 'signal_generated' || eventName === 'news_signal') {
+              queryClient.invalidateQueries({ queryKey: ['signals', 'feed'] });
+            }
+          } catch {
+            // ignore malformed messages
+          }
+        };
+        ws.onerror = () => {
+          // Silent — polling backstop keeps dashboard fresh
+        };
+      } catch {
+        // WS unavailable — polling backstop is sufficient
+      }
+    };
+    connect();
+
+    return () => {
+      cancelled = true;
+      ws?.close();
+    };
+  }, [queryClient]);
+
   const { data: indices, isLoading: indicesLoading } = useQuery({
     queryKey: ['market', 'indices'],
     queryFn: () => marketRepo.indices(),
