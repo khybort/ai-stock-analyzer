@@ -1,7 +1,8 @@
 """Stock repository interface"""
 from abc import ABC, abstractmethod
-from typing import Optional, List
 from datetime import datetime
+from typing import List, Optional
+
 from src.domain.entities.stock import Stock, StockPrice
 from src.domain.value_objects.symbol import Symbol
 from src.domain.value_objects.time_range import TimeRange

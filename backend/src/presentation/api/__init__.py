@@ -3,29 +3,30 @@ from fastapi import APIRouter
 
 router = APIRouter()
 
+from .admin import router as admin_router
+from .analysis import router as analysis_router
+
 # Import and include sub-routers
 from .auth import router as auth_router
-from .websocket_endpoint import router as websocket_router
-from .user_api_keys import router as api_keys_router
-from .stocks import router as stocks_router
-from .analysis import router as analysis_router
-from .schedules import router as schedules_router
+from .backtest import router as backtest_router
 from .dashboard import router as dashboard_router
-from .widgets import router as widgets_router
+from .financials import router as financials_router
+from .market import router as market_router
+from .market_screener import router as market_screener_router
+from .monitoring import router as monitoring_router
+from .news import router as news_router
+from .portfolios import router as portfolios_router
 from .realtime_dashboard import router as realtime_router
 from .recommendations import router as recommendations_router
-from .stock_detail import router as stock_detail_router
-from .admin import router as admin_router
-from .monitoring import router as monitoring_router
-from .wallet import router as wallet_router
-from .portfolios import router as portfolios_router
-from .market_screener import router as market_screener_router
 from .risk_profile import router as risk_profile_router
+from .schedules import router as schedules_router
+from .stock_detail import router as stock_detail_router
+from .stocks import router as stocks_router
+from .user_api_keys import router as api_keys_router
+from .wallet import router as wallet_router
 from .watchlist import router as watchlist_router
-from .financials import router as financials_router
-from .backtest import router as backtest_router
-from .market import router as market_router
-from .news import router as news_router
+from .websocket_endpoint import router as websocket_router
+from .widgets import router as widgets_router
 
 router.include_router(auth_router, prefix="/auth", tags=["Authentication"])
 router.include_router(websocket_router, tags=["WebSocket"])

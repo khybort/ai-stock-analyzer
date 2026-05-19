@@ -1,21 +1,22 @@
 """Celery tasks - User-focused automations with multi-provider support"""
+import asyncio
+import logging
 from datetime import datetime, timedelta
-from src.infrastructure.scheduler.celery_app import celery_app
-from src.infrastructure.messaging.kafka_producer import kafka_producer
+
+from src.domain.entities.analysis import AnalysisType
+from src.domain.entities.schedule import ScheduleFrequency, ScheduleStatus
+from src.domain.entities.user_api_key import LLMProvider
 from src.infrastructure.database.base import AsyncSessionLocal
-from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
-from src.infrastructure.database.repositories.stock_repository import StockRepository
-from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.recommendation_repository import (
     RecommendationRepository,
 )
+from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
+from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.database.repositories.user_api_key_repository import UserAPIKeyRepository
-from src.domain.entities.schedule import ScheduleStatus, ScheduleFrequency
-from src.domain.entities.analysis import AnalysisType
-from src.domain.entities.user_api_key import LLMProvider
-import logging
-import asyncio
+from src.infrastructure.database.repositories.widget_repository import WidgetRepository
+from src.infrastructure.messaging.kafka_producer import kafka_producer
+from src.infrastructure.scheduler.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 
@@ -253,8 +254,8 @@ def process_analysis_with_provider(
     async def _process():
         async with AsyncSessionLocal() as session:
             try:
-                from src.infrastructure.external.llm_factory import LLMFactory
                 from src.domain.entities.analysis import AnalysisStatus
+                from src.infrastructure.external.llm_factory import LLMFactory
 
                 analysis_repo = AnalysisRepository(session)
                 stock_repo = StockRepository(session)
@@ -542,7 +543,8 @@ def execute_scheduled_analysis(schedule_id: int, stock_id: int, user_id: int, an
 
     async def _execute():
         async with AsyncSessionLocal() as session:
-            from src.domain.entities.analysis import Analysis, AnalysisStatus, AnalysisType as AT
+            from src.domain.entities.analysis import Analysis, AnalysisStatus
+            from src.domain.entities.analysis import AnalysisType as AT
 
             analysis_repo = AnalysisRepository(session)
             schedule_repo = ScheduleRepository(session)
@@ -664,8 +666,8 @@ def fetch_stock_prices(symbol: str):
     logger.info(f"Fetching prices for {symbol}")
 
     async def _fetch():
-        from src.infrastructure.external.stock_data_factory import get_stock_data_client
         from src.domain.value_objects.symbol import Symbol
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
 
         yahoo_client = get_stock_data_client()
         price_data = await yahoo_client.get_current_price(symbol)
@@ -755,10 +757,11 @@ async def get_dynamic_stock_list(session, user_id: int = None) -> list:
     4. User's risk profile preferences
     NO hardcoded lists!
     """
-    from src.infrastructure.database.models.wallet import PositionModel
-    from src.infrastructure.database.models.stock import StockModel
+    from sqlalchemy import desc, distinct, select
+
     from src.infrastructure.database.models.risk_profile import RiskProfileModel
-    from sqlalchemy import select, distinct, desc
+    from src.infrastructure.database.models.stock import StockModel
+    from src.infrastructure.database.models.wallet import PositionModel
 
     symbols = set()
 
@@ -803,8 +806,9 @@ async def get_dynamic_stock_list(session, user_id: int = None) -> list:
 
 async def get_user_risk_level(session, user_id: int) -> str:
     """Get user's risk level from their profile"""
-    from src.infrastructure.database.models.risk_profile import RiskProfileModel
     from sqlalchemy import select
+
+    from src.infrastructure.database.models.risk_profile import RiskProfileModel
 
     result = await session.execute(
         select(RiskProfileModel).where(RiskProfileModel.user_id == user_id)
@@ -818,8 +822,9 @@ async def get_user_risk_level(session, user_id: int) -> str:
 
 async def get_all_user_profiles(session) -> list:
     """Get all users with risk profiles for personalized scanning"""
-    from src.infrastructure.database.models.risk_profile import RiskProfileModel
     from sqlalchemy import select
+
+    from src.infrastructure.database.models.risk_profile import RiskProfileModel
 
     result = await session.execute(select(RiskProfileModel))
     return result.scalars().all()
@@ -894,11 +899,12 @@ def scan_market_open():
                                 )
 
                                 # Auto-create signal for all users with positions
+                                from decimal import Decimal
+
                                 from src.domain.entities.recommendation import (
                                     Recommendation,
                                     RecommendationType,
                                 )
-                                from decimal import Decimal
 
                                 rec_type = (
                                     RecommendationType.BUY if gap > 2 else RecommendationType.SELL
@@ -1065,9 +1071,10 @@ def portfolio_watchdog():
     logger.info("🐕 Portfolio Watchdog starting...")
 
     async def _watch():
-        from src.infrastructure.external.stock_data_factory import get_stock_data_client
+        from sqlalchemy import distinct, select
+
         from src.infrastructure.database.models.wallet import PositionModel
-        from sqlalchemy import select, distinct
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
 
         yahoo = get_stock_data_client()
         alerts = []
@@ -1113,12 +1120,13 @@ def portfolio_watchdog():
                             )
 
                             # Create urgent recommendation
+                            from decimal import Decimal
+
                             from src.domain.entities.recommendation import (
                                 Recommendation,
                                 RecommendationType,
                             )
                             from src.domain.value_objects.symbol import Symbol
-                            from decimal import Decimal
 
                             stock = await stock_repo.get_by_symbol(Symbol(symbol))
                             if stock:
@@ -1340,9 +1348,9 @@ def generate_weekly_report():
     logger.info("📊 Generating Weekly Reports...")
 
     async def _generate():
-        from src.infrastructure.database.models.wallet import PositionModel
-        from src.infrastructure.database.models.wallet import WalletModel
         from sqlalchemy import select
+
+        from src.infrastructure.database.models.wallet import PositionModel, WalletModel
 
         async with AsyncSessionLocal() as session:
             # Get all wallets with positions
@@ -1381,9 +1389,10 @@ def check_price_alerts():
         # This would check a price_alerts table and trigger notifications
         # For now, we check portfolio positions for stop-loss/take-profit levels
 
-        from src.infrastructure.external.stock_data_factory import get_stock_data_client
-        from src.infrastructure.database.models.wallet import PositionModel
         from sqlalchemy import select
+
+        from src.infrastructure.database.models.wallet import PositionModel
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
 
         yahoo = get_stock_data_client()
         triggered = []
@@ -1477,10 +1486,11 @@ def run_backtest_task(
     )
 
     from datetime import date as _date
+
+    from src.application.use_cases.run_backtest_use_case import RunBacktestUseCase
     from src.domain.entities.backtest import BacktestRequest, StrategyType
     from src.infrastructure.external.backtesting_service import BacktestingService
     from src.infrastructure.external.stock_data_factory import get_stock_data_client
-    from src.application.use_cases.run_backtest_use_case import RunBacktestUseCase
 
     async def _run() -> dict:
         request = BacktestRequest(
@@ -1544,13 +1554,14 @@ def fetch_news_for_symbol(self, symbol: str, include_brave: bool = False):
     logger.info(f"📰 Fetching news for {symbol} (brave={include_brave})")
 
     async def _fetch():
+        from decimal import Decimal
+
         from src.config import settings as cfg
         from src.domain.entities.news import NewsArticle, sentiment_from_score
         from src.domain.value_objects.symbol import Symbol
         from src.infrastructure.database.repositories.news_repository import NewsRepository
-        from src.infrastructure.external.news_api_client import news_client_factory
         from src.infrastructure.external.brave_search_client import brave_client_factory
-        from decimal import Decimal
+        from src.infrastructure.external.news_api_client import news_client_factory
 
         async with AsyncSessionLocal() as session:
             stock_repo = StockRepository(session)
@@ -1760,7 +1771,9 @@ def enrich_top_signals_with_llm(self, lookback_minutes: int = 30):
             return {"status": "skipped"}
 
         from datetime import datetime, timedelta
-        from sqlalchemy import select, desc
+
+        from sqlalchemy import desc, select
+
         from src.infrastructure.database.models.recommendation import RecommendationModel
         from src.infrastructure.database.repositories.recommendation_repository import (
             RecommendationRepository,
@@ -1846,9 +1859,9 @@ def analyze_news_sentiment_task(self, stock_id: int, symbol: str):
 
     async def _analyze():
         from src.config import settings as cfg
+        from src.domain.entities.user_api_key import LLMProvider
         from src.infrastructure.database.repositories.news_repository import NewsRepository
         from src.infrastructure.external.llm_factory import LLMFactory
-        from src.domain.entities.user_api_key import LLMProvider
 
         async with AsyncSessionLocal() as session:
             news_repo = NewsRepository(session)

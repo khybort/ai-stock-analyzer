@@ -2,10 +2,12 @@
 Loki Client for Log Aggregation
 Clean Architecture - Infrastructure Layer
 """
-import httpx
 import logging
-from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional
+
+import httpx
+
 from src.config import settings
 
 logger = logging.getLogger(__name__)

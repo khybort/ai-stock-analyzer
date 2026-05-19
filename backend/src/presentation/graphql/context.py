@@ -2,6 +2,7 @@
 GraphQL Context
 """
 from typing import Optional
+
 from sqlalchemy.ext.asyncio import AsyncSession
 from strawberry.types import Info
 

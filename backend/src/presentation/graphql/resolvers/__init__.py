@@ -1,16 +1,16 @@
 """
 GraphQL Resolvers
 """
-from .auth import AuthResolver
-from .stock import StockResolver
-from .analysis import AnalysisResolver
-from .schedule import ScheduleResolver
-from .widget import WidgetResolver
-from .recommendation import RecommendationResolver
-from .api_key import APIKeyResolver
-from .dashboard import DashboardResolver
 from .admin import AdminResolver
+from .analysis import AnalysisResolver
+from .api_key import APIKeyResolver
+from .auth import AuthResolver
+from .dashboard import DashboardResolver
 from .monitoring import MonitoringResolver
+from .recommendation import RecommendationResolver
+from .schedule import ScheduleResolver
+from .stock import StockResolver
+from .widget import WidgetResolver
 
 __all__ = [
     "AuthResolver",

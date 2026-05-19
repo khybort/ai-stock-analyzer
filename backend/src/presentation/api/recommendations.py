@@ -1,19 +1,21 @@
 """Recommendation endpoints"""
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
 from decimal import Decimal
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.application.dtos.recommendation import (
+    RecommendationListResponse,
+    RecommendationResponse,
+    RecommendationSummaryResponse,
+)
+from src.application.use_cases.get_recommendations_use_case import GetRecommendationsUseCase
 from src.infrastructure.database.base import get_db
 from src.infrastructure.database.repositories.recommendation_repository import (
     RecommendationRepository,
 )
 from src.infrastructure.database.repositories.stock_repository import StockRepository
-from src.application.use_cases.get_recommendations_use_case import GetRecommendationsUseCase
-from src.application.dtos.recommendation import (
-    RecommendationResponse,
-    RecommendationListResponse,
-    RecommendationSummaryResponse,
-)
 from src.presentation.middleware.auth import get_current_user
 
 router = APIRouter()

@@ -1,7 +1,8 @@
 """Schedule repository interface"""
 from abc import ABC, abstractmethod
-from typing import Optional, List
 from datetime import datetime
+from typing import List, Optional
+
 from src.domain.entities.schedule import Schedule, ScheduleStatus
 
 

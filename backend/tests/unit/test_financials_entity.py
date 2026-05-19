@@ -1,6 +1,7 @@
 """Tests for Financials domain entity"""
 from datetime import date
-from src.domain.entities.financials import FinancialStatement, Financials, DCFResult
+
+from src.domain.entities.financials import DCFResult, Financials, FinancialStatement
 
 
 def test_financial_statement_fields():

@@ -3,11 +3,12 @@ Market Screener - Discover stocks across the entire market
 Uses Yahoo Finance real-time screener API
 NO hardcoded stocks - 100% dynamic from real market data
 """
-import aiohttp
 import asyncio
 import logging
-from typing import List, Dict, Any, Optional
 from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+import aiohttp
 
 logger = logging.getLogger(__name__)
 

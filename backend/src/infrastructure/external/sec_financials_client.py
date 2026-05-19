@@ -1,8 +1,10 @@
 """SEC EDGAR XBRL financials client"""
 import logging
-from typing import Optional, Dict, Any, List
+from typing import Any, Dict, List, Optional
+
 import httpx
-from src.domain.entities.financials import FinancialStatement, Financials
+
+from src.domain.entities.financials import Financials, FinancialStatement
 
 logger = logging.getLogger(__name__)
 

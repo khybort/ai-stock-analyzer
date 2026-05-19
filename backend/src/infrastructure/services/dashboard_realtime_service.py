@@ -1,17 +1,18 @@
 """Real-time dashboard data service"""
-from typing import Dict, Any, List
+import logging
 from datetime import datetime, timedelta
+from typing import Any, Dict, List
+
+from src.infrastructure.cache.redis_cache import cache
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.recommendation_repository import (
     RecommendationRepository,
 )
 from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
-from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
+from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.infrastructure.services.widget_data_service import WidgetDataService
-from src.infrastructure.cache.redis_cache import cache
-import logging
 
 logger = logging.getLogger(__name__)
 

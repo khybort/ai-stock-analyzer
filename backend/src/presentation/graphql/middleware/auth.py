@@ -1,9 +1,11 @@
 """
 GraphQL Authentication Middleware
 """
-from typing import Optional, Callable, Any
-from strawberry.types import Info
+from typing import Any, Callable, Optional
+
 from jose import JWTError, jwt
+from strawberry.types import Info
+
 from src.config import settings
 from src.infrastructure.database.base import get_db
 from src.infrastructure.database.repositories.user_repository import UserRepository

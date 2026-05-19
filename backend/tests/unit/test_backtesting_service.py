@@ -1,13 +1,13 @@
 """Tests for BacktestingService"""
 from datetime import date
-import pytest
-from unittest.mock import patch, MagicMock
-import pandas as pd
+from unittest.mock import MagicMock, patch
+
 import numpy as np
+import pandas as pd
+import pytest
 
 from src.domain.entities.backtest import BacktestRequest, BacktestResult, StrategyType
 from src.infrastructure.external.backtesting_service import BacktestingService
-
 
 # ---- helpers ----------------------------------------------------------------
 

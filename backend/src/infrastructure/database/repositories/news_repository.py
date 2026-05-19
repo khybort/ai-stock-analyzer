@@ -1,10 +1,11 @@
 """News article repository."""
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import List, Optional, Dict
-from sqlalchemy import select, func, and_, delete
-from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Dict, List, Optional
+
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.domain.entities.news import NewsArticle, NewsSentiment
 from src.infrastructure.database.models.news import NewsArticleModel

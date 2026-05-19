@@ -1,8 +1,9 @@
 """Analysis repository interface"""
 from abc import ABC, abstractmethod
-from typing import Optional, List
 from datetime import datetime
-from src.domain.entities.analysis import Analysis, AnalysisType, AnalysisStatus
+from typing import List, Optional
+
+from src.domain.entities.analysis import Analysis, AnalysisStatus, AnalysisType
 
 
 class IAnalysisRepository(ABC):

@@ -1,9 +1,10 @@
 """Tests for SECFinancialsClient"""
-import pytest
-from unittest.mock import patch, MagicMock, AsyncMock
-from src.infrastructure.external.sec_financials_client import SECFinancialsClient
-from src.domain.entities.financials import Financials
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
+from src.domain.entities.financials import Financials
+from src.infrastructure.external.sec_financials_client import SECFinancialsClient
 
 MOCK_TICKERS = {
     "0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},

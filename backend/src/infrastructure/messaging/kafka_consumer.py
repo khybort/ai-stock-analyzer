@@ -1,11 +1,13 @@
 """Kafka consumer"""
-from typing import Callable, Dict, Any, Optional
+import asyncio
 import json
+import logging
+from typing import Any, Callable, Dict, Optional
+
 from kafka import KafkaConsumer
 from kafka.errors import KafkaError
+
 from src.config import settings
-import logging
-import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -99,13 +101,13 @@ class EventHandlers:
     @staticmethod
     async def handle_analysis_completed(message: Dict[str, Any]):
         """Handle analysis completion event"""
+        from src.domain.services.recommendation_service import RecommendationService
         from src.infrastructure.database.base import AsyncSessionLocal
         from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
         from src.infrastructure.database.repositories.recommendation_repository import (
             RecommendationRepository,
         )
         from src.infrastructure.database.repositories.stock_repository import StockRepository
-        from src.domain.services.recommendation_service import RecommendationService
         from src.infrastructure.services.recommendation_engine import RecommendationEngine
         from src.presentation.websocket.manager import manager
 

@@ -1,6 +1,7 @@
 """User repository interface"""
 from abc import ABC, abstractmethod
-from typing import Optional, List
+from typing import List, Optional
+
 from src.domain.entities.user import User, UserRole
 from src.domain.value_objects.email import Email
 

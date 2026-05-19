@@ -1,8 +1,9 @@
 """Google Gemini LLM client"""
-from typing import Optional, Dict, Any, List
-import google.generativeai as genai
 import json
 import logging
+from typing import Any, Dict, List, Optional
+
+import google.generativeai as genai
 
 from src.infrastructure.observability.llm_metrics import llm_call_timer
 

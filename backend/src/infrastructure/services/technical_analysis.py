@@ -1,7 +1,7 @@
 """Technical analysis service for calculating indicators"""
-from typing import List, Dict, Any, Optional
-from decimal import Decimal
 import math
+from decimal import Decimal
+from typing import Any, Dict, List, Optional
 
 
 class TechnicalAnalysisService:

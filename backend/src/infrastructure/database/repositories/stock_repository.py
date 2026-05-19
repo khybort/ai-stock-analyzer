@@ -1,9 +1,11 @@
 """Stock repository implementation"""
-from typing import Optional, List
 from datetime import datetime
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, desc, func, or_
 from decimal import Decimal
+from typing import List, Optional
+
+from sqlalchemy import desc, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.domain.entities.stock import Stock, StockPrice
 from src.domain.repositories.stock_repository import IStockRepository
 from src.domain.value_objects.symbol import Symbol

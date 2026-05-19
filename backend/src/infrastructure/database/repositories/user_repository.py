@@ -1,7 +1,9 @@
 """User repository implementation"""
-from typing import Optional, List
+from typing import List, Optional
+
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+
 from src.domain.entities.user import User, UserRole
 from src.domain.repositories.user_repository import IUserRepository
 from src.domain.value_objects.email import Email

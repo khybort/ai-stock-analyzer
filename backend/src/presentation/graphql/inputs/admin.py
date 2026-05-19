@@ -2,6 +2,7 @@
 GraphQL Admin Input Types
 """
 import strawberry
+
 from ..types.user import UserRoleEnum
 
 

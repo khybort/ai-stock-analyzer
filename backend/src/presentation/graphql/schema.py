@@ -2,42 +2,42 @@
 GraphQL Schema
 Clean Architecture - Presentation Layer
 """
+from typing import AsyncIterator, List, Optional
+
 import strawberry
 from strawberry.fastapi import GraphQLRouter
 from strawberry.types import Info
-from typing import Optional, AsyncIterator, List
 
-from src.presentation.graphql.resolvers.auth import AuthResolver
-from src.presentation.graphql.types.auth import TokenResponse
-from src.presentation.graphql.resolvers.stock import StockResolver
-from src.presentation.graphql.resolvers.analysis import AnalysisResolver
-from src.presentation.graphql.resolvers.schedule import ScheduleResolver
-from src.presentation.graphql.resolvers.widget import WidgetResolver
-from src.presentation.graphql.resolvers.recommendation import RecommendationResolver
-from src.presentation.graphql.resolvers.api_key import APIKeyResolver
-from src.presentation.graphql.resolvers.dashboard import DashboardResolver
-from src.presentation.graphql.resolvers.admin import AdminResolver
-from src.presentation.graphql.resolvers.monitoring import MonitoringResolver
-from src.presentation.graphql.types.user import UserType
-from src.presentation.graphql.types.stock import StockType, StockPriceType
-from src.presentation.graphql.types.analysis import AnalysisType
-from src.presentation.graphql.types.schedule import ScheduleType
-from src.presentation.graphql.types.widget import WidgetType
-from src.presentation.graphql.types.recommendation import RecommendationType
-from src.presentation.graphql.types.api_key import APIKeyType
-from src.presentation.graphql.types.dashboard import DashboardSummaryType
-from src.presentation.graphql.types.monitoring import LogEntryType, LogStatsType
-from src.presentation.graphql.inputs.auth import RegisterInput, LoginInput, RefreshTokenInput
+from src.infrastructure.database.base import get_db
+from src.presentation.graphql.inputs.admin import UpdateUserRoleInput
 from src.presentation.graphql.inputs.analysis import (
     CreateAnalysisInput,
     CreateAnalysisWithProviderInput,
 )
+from src.presentation.graphql.inputs.api_key import CreateAPIKeyInput, UpdateAPIKeyInput
+from src.presentation.graphql.inputs.auth import LoginInput, RefreshTokenInput, RegisterInput
 from src.presentation.graphql.inputs.schedule import CreateScheduleInput, UpdateScheduleInput
 from src.presentation.graphql.inputs.widget import CreateWidgetInput, UpdateWidgetInput
-from src.presentation.graphql.inputs.api_key import CreateAPIKeyInput, UpdateAPIKeyInput
-from src.presentation.graphql.inputs.admin import UpdateUserRoleInput
-from src.infrastructure.database.base import get_db
-
+from src.presentation.graphql.resolvers.admin import AdminResolver
+from src.presentation.graphql.resolvers.analysis import AnalysisResolver
+from src.presentation.graphql.resolvers.api_key import APIKeyResolver
+from src.presentation.graphql.resolvers.auth import AuthResolver
+from src.presentation.graphql.resolvers.dashboard import DashboardResolver
+from src.presentation.graphql.resolvers.monitoring import MonitoringResolver
+from src.presentation.graphql.resolvers.recommendation import RecommendationResolver
+from src.presentation.graphql.resolvers.schedule import ScheduleResolver
+from src.presentation.graphql.resolvers.stock import StockResolver
+from src.presentation.graphql.resolvers.widget import WidgetResolver
+from src.presentation.graphql.types.analysis import AnalysisType
+from src.presentation.graphql.types.api_key import APIKeyType
+from src.presentation.graphql.types.auth import TokenResponse
+from src.presentation.graphql.types.dashboard import DashboardSummaryType
+from src.presentation.graphql.types.monitoring import LogEntryType, LogStatsType
+from src.presentation.graphql.types.recommendation import RecommendationType
+from src.presentation.graphql.types.schedule import ScheduleType
+from src.presentation.graphql.types.stock import StockPriceType, StockType
+from src.presentation.graphql.types.user import UserType
+from src.presentation.graphql.types.widget import WidgetType
 
 # Create resolver instances
 auth_resolver = AuthResolver()
@@ -325,8 +325,9 @@ async def get_context(request) -> dict:
     """Get GraphQL context"""
     async for db in get_db():
         # Authenticate user
-        from src.presentation.graphql.middleware.auth import authenticate_graphql_request
         from strawberry.types import Info
+
+        from src.presentation.graphql.middleware.auth import authenticate_graphql_request
 
         # Create a mock info object for authentication
         class MockInfo:

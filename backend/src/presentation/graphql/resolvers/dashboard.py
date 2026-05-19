@@ -1,30 +1,31 @@
 """
 GraphQL Dashboard Resolvers
 """
-from typing import Optional, List, AsyncIterator
-from strawberry.types import Info
-import strawberry
+from typing import AsyncIterator, List, Optional
 
+import strawberry
+from strawberry.types import Info
+
+from src.domain.entities.analysis import AnalysisStatus
+from src.domain.entities.schedule import ScheduleStatus
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
-from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
 from src.infrastructure.database.repositories.recommendation_repository import (
     RecommendationRepository,
 )
-from src.infrastructure.database.repositories.widget_repository import WidgetRepository
-from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
+from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
 from src.infrastructure.database.repositories.stock_repository import StockRepository
-from src.domain.entities.analysis import AnalysisStatus
-from src.domain.entities.schedule import ScheduleStatus
-from src.presentation.graphql.types.dashboard import DashboardSummaryType
+from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
+from src.infrastructure.database.repositories.widget_repository import WidgetRepository
+from src.presentation.graphql.middleware.auth import authenticate_graphql_request
 from src.presentation.graphql.types.analysis import (
-    AnalysisType,
     AnalysisStatusEnum,
+    AnalysisType,
     AnalysisTypeEnum,
 )
+from src.presentation.graphql.types.dashboard import DashboardSummaryType
 from src.presentation.graphql.types.recommendation import RecommendationType
 from src.presentation.graphql.types.stock import StockType
 from src.presentation.graphql.types.widget import WidgetType, WidgetTypeEnum
-from src.presentation.graphql.middleware.auth import authenticate_graphql_request
 
 
 @strawberry.type

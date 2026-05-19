@@ -2,13 +2,12 @@
 GraphQL Analysis Types
 """
 from datetime import datetime
-from typing import Optional, Any
 from decimal import Decimal
+from enum import Enum
+from typing import Any, Optional
+
 import strawberry
 from strawberry.scalars import JSON
-
-
-from enum import Enum
 
 
 class AnalysisTypeEnum(str, Enum):

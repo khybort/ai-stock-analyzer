@@ -1,21 +1,23 @@
 """Dashboard endpoints"""
+from datetime import datetime, timedelta
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.infrastructure.database.base import get_db
-from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
-from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
-from src.infrastructure.database.repositories.recommendation_repository import (
-    RecommendationRepository,
-)
-from src.infrastructure.database.repositories.widget_repository import WidgetRepository
+
 from src.application.dtos.dashboard import (
-    DashboardSummaryResponse,
     DashboardStatsResponse,
+    DashboardSummaryResponse,
     MarketTrendsResponse,
 )
 from src.application.dtos.recommendation import RecommendationResponse
+from src.infrastructure.database.base import get_db
+from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
+from src.infrastructure.database.repositories.recommendation_repository import (
+    RecommendationRepository,
+)
+from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
+from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.presentation.middleware.auth import get_current_user
-from datetime import datetime, timedelta
 
 router = APIRouter()
 

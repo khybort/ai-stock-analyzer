@@ -1,9 +1,11 @@
 """Role-based authorization middleware and dependencies"""
-from typing import List, Optional
-from fastapi import Depends, HTTPException, status
-from src.presentation.middleware.auth import get_current_user
-from src.domain.entities.user import UserRole
 import logging
+from typing import List, Optional
+
+from fastapi import Depends, HTTPException, status
+
+from src.domain.entities.user import UserRole
+from src.presentation.middleware.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 

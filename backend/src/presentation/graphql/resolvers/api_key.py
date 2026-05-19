@@ -2,14 +2,15 @@
 GraphQL API Key Resolvers
 """
 from typing import List
-from strawberry.types import Info
-import strawberry
 
+import strawberry
+from strawberry.types import Info
+
+from src.domain.entities.user_api_key import LLMProvider, UserAPIKey
 from src.infrastructure.database.repositories.user_api_key_repository import UserAPIKeyRepository
-from src.domain.entities.user_api_key import UserAPIKey, LLMProvider
-from src.presentation.graphql.types.api_key import APIKeyType, LLMProviderEnum
 from src.presentation.graphql.inputs.api_key import CreateAPIKeyInput, UpdateAPIKeyInput
 from src.presentation.graphql.middleware.auth import authenticate_graphql_request
+from src.presentation.graphql.types.api_key import APIKeyType, LLMProviderEnum
 
 
 @strawberry.type

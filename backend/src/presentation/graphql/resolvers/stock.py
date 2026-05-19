@@ -1,17 +1,18 @@
 """
 GraphQL Stock Resolvers
 """
-from typing import Optional, List, AsyncIterator
-from strawberry.types import Info
-import strawberry
 from decimal import Decimal
+from typing import AsyncIterator, List, Optional
 
-from src.infrastructure.database.repositories.stock_repository import StockRepository
+import strawberry
+from strawberry.types import Info
+
 from src.application.use_cases.fetch_stock_data_use_case import FetchStockDataUseCase
-from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.infrastructure.cache.redis_cache import cache
-from src.presentation.graphql.types.stock import StockType, StockPriceType
+from src.infrastructure.database.repositories.stock_repository import StockRepository
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.presentation.graphql.middleware.auth import authenticate_graphql_request
+from src.presentation.graphql.types.stock import StockPriceType, StockType
 
 
 @strawberry.type

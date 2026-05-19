@@ -1,9 +1,11 @@
 """Celery application setup with built-in market scanners"""
 import os
 import shutil
+
 from celery import Celery
 from celery.schedules import crontab
 from celery.signals import worker_init, worker_process_init, worker_shutdown
+
 from src.config import settings
 
 
@@ -34,7 +36,7 @@ def _start_metrics_server(sender=None, **kwargs):
     if not os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
         return
     try:
-        from prometheus_client import CollectorRegistry, start_http_server, multiprocess
+        from prometheus_client import CollectorRegistry, multiprocess, start_http_server
 
         # Ensure the metric module is imported once so collectors register
         # in every fork via copy-on-write.

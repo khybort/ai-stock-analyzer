@@ -1,7 +1,7 @@
 """User API key entity"""
 from datetime import datetime
-from typing import Optional
 from enum import Enum
+from typing import Optional
 
 
 class LLMProvider(str, Enum):

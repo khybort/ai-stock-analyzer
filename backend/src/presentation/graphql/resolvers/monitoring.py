@@ -1,14 +1,15 @@
 """
 GraphQL Monitoring Resolvers
 """
+from datetime import timedelta
 from typing import List, Optional
-from strawberry.types import Info
+
 import strawberry
+from strawberry.types import Info
 
 from src.infrastructure.logging.loki_client import loki_client
-from src.presentation.graphql.types.monitoring import LogEntryType, LogStatsType
 from src.presentation.graphql.middleware.auth import authenticate_graphql_request
-from datetime import timedelta
+from src.presentation.graphql.types.monitoring import LogEntryType, LogStatsType
 
 
 @strawberry.type

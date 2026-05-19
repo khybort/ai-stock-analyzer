@@ -1,8 +1,9 @@
 """Stock analysis domain service"""
-from typing import Dict, Any
 from decimal import Decimal
-from src.domain.entities.stock import Stock
+from typing import Any, Dict
+
 from src.domain.entities.analysis import Analysis, AnalysisType
+from src.domain.entities.stock import Stock
 from src.domain.repositories.analysis_repository import IAnalysisRepository
 
 

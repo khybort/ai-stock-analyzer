@@ -1,19 +1,11 @@
 """Analysis database model"""
-from sqlalchemy import (
-    Column,
-    Integer,
-    String,
-    DateTime,
-    Text,
-    Numeric,
-    ForeignKey,
-    JSON,
-    Enum as SQLEnum,
-    Index,
-)
+from sqlalchemy import JSON, Column, DateTime
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import ForeignKey, Index, Integer, Numeric, String, Text
 from sqlalchemy.sql import func
+
+from src.domain.entities.analysis import AnalysisStatus, AnalysisType
 from src.infrastructure.database.base import Base
-from src.domain.entities.analysis import AnalysisType, AnalysisStatus
 
 
 class AnalysisModel(Base):

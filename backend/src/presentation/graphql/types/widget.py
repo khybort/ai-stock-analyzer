@@ -2,8 +2,9 @@
 GraphQL Widget Types
 """
 from datetime import datetime
-from typing import Optional, Any
 from enum import Enum
+from typing import Any, Optional
+
 import strawberry
 from strawberry.scalars import JSON
 

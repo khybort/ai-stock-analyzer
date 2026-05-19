@@ -1,6 +1,7 @@
 """Get recommendations use case"""
-from typing import List, Optional
 from decimal import Decimal
+from typing import List, Optional
+
 from src.domain.entities.recommendation import Recommendation
 from src.domain.repositories.recommendation_repository import IRecommendationRepository
 from src.domain.repositories.stock_repository import IStockRepository

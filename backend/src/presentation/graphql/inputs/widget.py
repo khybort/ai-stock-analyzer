@@ -1,7 +1,8 @@
 """
 GraphQL Widget Input Types
 """
-from typing import Optional, Any
+from typing import Any, Optional
+
 import strawberry
 from strawberry.scalars import JSON
 

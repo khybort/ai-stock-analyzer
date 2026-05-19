@@ -1,19 +1,11 @@
 """Wallet, transaction, position, and portfolio-snapshot models for paper trading."""
-from sqlalchemy import (
-    Column,
-    Integer,
-    String,
-    Numeric,
-    DateTime,
-    ForeignKey,
-    Enum as SQLEnum,
-    Index,
-    UniqueConstraint,
-)
+from sqlalchemy import Column, DateTime
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import ForeignKey, Index, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.sql import func
 
+from src.domain.entities.wallet import TransactionStatus, TransactionType
 from src.infrastructure.database.base import Base
-from src.domain.entities.wallet import TransactionType, TransactionStatus
 
 
 class WalletModel(Base):

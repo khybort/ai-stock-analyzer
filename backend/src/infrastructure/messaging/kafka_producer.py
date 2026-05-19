@@ -1,11 +1,13 @@
 """Kafka producer"""
-from typing import Dict, Any, Optional
 import json
+import logging
 from datetime import datetime
+from typing import Any, Dict, Optional
+
 from kafka import KafkaProducer
 from kafka.errors import KafkaError
+
 from src.config import settings
-import logging
 
 logger = logging.getLogger(__name__)
 

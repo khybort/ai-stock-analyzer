@@ -1,11 +1,12 @@
 """Fetch stock data use case"""
-from typing import Optional
 from datetime import datetime
+from decimal import Decimal
+from typing import Optional
+
 from src.domain.entities.stock import Stock, StockPrice
 from src.domain.repositories.stock_repository import IStockRepository
-from src.domain.value_objects.symbol import Symbol
 from src.domain.value_objects.price import Price
-from decimal import Decimal
+from src.domain.value_objects.symbol import Symbol
 
 
 class FetchStockDataUseCase:

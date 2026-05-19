@@ -1,18 +1,16 @@
 """User API key management endpoints"""
 from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.application.dtos.llm import APIKeyResponse, CreateAPIKeyRequest, UpdateAPIKeyRequest
+from src.domain.entities.user_api_key import LLMProvider, UserAPIKey
 from src.infrastructure.database.base import get_db
 from src.infrastructure.database.repositories.user_api_key_repository import UserAPIKeyRepository
-from src.domain.entities.user_api_key import UserAPIKey, LLMProvider
-from src.application.dtos.llm import (
-    CreateAPIKeyRequest,
-    UpdateAPIKeyRequest,
-    APIKeyResponse,
-)
-from src.presentation.middleware.auth import get_current_user
 from src.infrastructure.external.gemini_client import GeminiClient
-from pydantic import BaseModel
+from src.presentation.middleware.auth import get_current_user
 
 router = APIRouter()
 

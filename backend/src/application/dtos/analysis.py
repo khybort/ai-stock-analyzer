@@ -1,8 +1,9 @@
 """Analysis DTOs"""
-from pydantic import BaseModel, Field
-from typing import Optional, Dict, Any
 from datetime import datetime
 from decimal import Decimal
+from typing import Any, Dict, Optional
+
+from pydantic import BaseModel, Field
 
 
 class CreateAnalysisRequest(BaseModel):

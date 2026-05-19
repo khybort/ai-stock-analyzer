@@ -1,24 +1,26 @@
 """Real-time dashboard endpoints"""
+import asyncio
+import json
+
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.infrastructure.database.base import get_db, AsyncSessionLocal
+
+from src.config import settings
+from src.infrastructure.database.base import AsyncSessionLocal, get_db
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.recommendation_repository import (
     RecommendationRepository,
 )
 from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
-from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
-from src.infrastructure.services.widget_data_service import WidgetDataService
+from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.infrastructure.services.dashboard_realtime_service import DashboardRealtimeService
 from src.infrastructure.services.real_time_stock_service import real_time_stock_service
+from src.infrastructure.services.widget_data_service import WidgetDataService
 from src.presentation.middleware.auth import get_current_user
 from src.presentation.websocket.manager import manager
-from jose import JWTError, jwt
-from src.config import settings
-import asyncio
-import json
 
 router = APIRouter()
 
@@ -93,13 +95,13 @@ async def realtime_dashboard_stream(websocket: WebSocket, token: str = None):
             RecommendationRepository,
         )
         from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
-        from src.infrastructure.database.repositories.widget_repository import WidgetRepository
         from src.infrastructure.database.repositories.stock_repository import StockRepository
         from src.infrastructure.database.repositories.watchlist_repository import (
             WatchlistRepository,
         )
-        from src.infrastructure.services.widget_data_service import WidgetDataService
+        from src.infrastructure.database.repositories.widget_repository import WidgetRepository
         from src.infrastructure.services.dashboard_realtime_service import DashboardRealtimeService
+        from src.infrastructure.services.widget_data_service import WidgetDataService
 
         async with AsyncSessionLocal() as session:
             analysis_repo = AnalysisRepository(session)

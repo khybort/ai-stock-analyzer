@@ -4,14 +4,16 @@ One of two `IStockDataClient` implementations. Native asyncio, no thread
 offload. For most cases prefer `YFinanceClient` (more robust against Yahoo's
 periodic API changes).
 """
-import aiohttp
 import asyncio
-from typing import Optional, Dict, Any, List
+import logging
 from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Any, Dict, List, Optional
+
+import aiohttp
+
 from src.domain.entities.stock import Stock, StockPrice
 from src.domain.repositories.stock_data_client import IStockDataClient
-import logging
 
 logger = logging.getLogger(__name__)
 

@@ -1,14 +1,15 @@
 """Real-time stock data service"""
-from typing import List, Dict, Any, Set
-from datetime import datetime, timedelta
 import asyncio
-from src.infrastructure.external.stock_data_factory import get_stock_data_client
-from src.infrastructure.database.repositories.stock_repository import StockRepository
-from src.infrastructure.cache.redis_cache import cache
-from src.infrastructure.messaging.kafka_producer import kafka_producer
-from src.infrastructure.database.base import AsyncSessionLocal, get_db
-from src.presentation.websocket.manager import manager
 import logging
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Set
+
+from src.infrastructure.cache.redis_cache import cache
+from src.infrastructure.database.base import AsyncSessionLocal, get_db
+from src.infrastructure.database.repositories.stock_repository import StockRepository
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
+from src.infrastructure.messaging.kafka_producer import kafka_producer
+from src.presentation.websocket.manager import manager
 
 logger = logging.getLogger(__name__)
 
@@ -153,12 +154,14 @@ class RealTimeStockService:
     async def _update_portfolio_snapshots(self, symbol: str, current_price: float):
         """Update portfolio snapshots for users holding this stock"""
         async with AsyncSessionLocal() as session:
+            from datetime import date, datetime
+
+            from sqlalchemy import and_, func, select
+
             from src.infrastructure.database.models.wallet import (
-                PositionModel,
                 PortfolioSnapshotModel,
+                PositionModel,
             )
-            from sqlalchemy import select, func, and_
-            from datetime import datetime, date
 
             # Find all users with positions in this stock
             result = await session.execute(

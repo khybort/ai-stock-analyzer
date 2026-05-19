@@ -4,8 +4,8 @@ Wallet Entity - Virtual money management for paper trading
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
 from enum import Enum
+from typing import Optional
 
 
 class TransactionType(Enum):

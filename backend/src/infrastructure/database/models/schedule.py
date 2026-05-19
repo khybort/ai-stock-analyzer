@@ -1,8 +1,11 @@
 """Schedule database model"""
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum as SQLEnum, Index
+from sqlalchemy import Column, DateTime
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import ForeignKey, Index, Integer, String
 from sqlalchemy.sql import func
-from src.infrastructure.database.base import Base
+
 from src.domain.entities.schedule import ScheduleFrequency, ScheduleStatus
+from src.infrastructure.database.base import Base
 
 
 class ScheduleModel(Base):

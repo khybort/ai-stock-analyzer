@@ -1,12 +1,14 @@
 """User API key repository implementation"""
-from typing import Optional, List
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete
-from src.domain.entities.user_api_key import UserAPIKey, LLMProvider
-from src.infrastructure.database.models.user_api_key import UserAPIKeyModel
-from cryptography.fernet import Fernet, InvalidToken
-import os
 import logging
+import os
+from typing import List, Optional
+
+from cryptography.fernet import Fernet, InvalidToken
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.domain.entities.user_api_key import LLMProvider, UserAPIKey
+from src.infrastructure.database.models.user_api_key import UserAPIKeyModel
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +31,8 @@ class UserAPIKeyRepository:
             self._cipher = Fernet(key.encode())
         except Exception:
             # Generate a valid key from the provided key
-            import hashlib
             import base64
+            import hashlib
 
             key_hash = hashlib.sha256(key.encode()).digest()
             valid_key = base64.urlsafe_b64encode(key_hash)

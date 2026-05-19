@@ -1,9 +1,11 @@
 """Analysis repository implementation"""
-from typing import Optional, List
 from datetime import datetime
+from typing import List, Optional
+
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, desc, func
-from src.domain.entities.analysis import Analysis, AnalysisType, AnalysisStatus
+
+from src.domain.entities.analysis import Analysis, AnalysisStatus, AnalysisType
 from src.domain.repositories.analysis_repository import IAnalysisRepository
 from src.infrastructure.database.models.analysis import AnalysisModel
 

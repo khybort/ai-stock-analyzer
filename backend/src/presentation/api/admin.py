@@ -1,23 +1,25 @@
 """Admin endpoints with role-based access"""
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
-from typing import List, Optional
-from decimal import Decimal
-from pydantic import BaseModel, Field
 import uuid
-from src.infrastructure.database.base import get_db
-from src.infrastructure.database.repositories.user_repository import UserRepository
-from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
-from src.infrastructure.database.models.wallet import WalletModel, TransactionModel
-from src.infrastructure.database.models.user import UserModel
-from src.infrastructure.services.llm_rate_limiter import LLMRateLimiter
-from src.domain.entities.user_api_key import LLMProvider
-from src.domain.entities.user import UserRole
-from src.domain.entities.wallet import TransactionType, TransactionStatus
-from src.presentation.middleware.role_based_auth import require_admin, require_premium
-from src.application.dtos.auth import UserResponse
+from decimal import Decimal
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.application.dtos.analysis import AnalysisResponse
+from src.application.dtos.auth import UserResponse
+from src.domain.entities.user import UserRole
+from src.domain.entities.user_api_key import LLMProvider
+from src.domain.entities.wallet import TransactionStatus, TransactionType
+from src.infrastructure.database.base import get_db
+from src.infrastructure.database.models.user import UserModel
+from src.infrastructure.database.models.wallet import TransactionModel, WalletModel
+from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
+from src.infrastructure.database.repositories.user_repository import UserRepository
+from src.infrastructure.services.llm_rate_limiter import LLMRateLimiter
+from src.presentation.middleware.role_based_auth import require_admin, require_premium
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -236,8 +238,9 @@ async def list_users_detailed(
     wallets = {w.user_id: w for w in wallets_result.scalars().all()}
 
     # Batch fetch positions count
-    from src.infrastructure.database.models.wallet import PositionModel
     from sqlalchemy import func
+
+    from src.infrastructure.database.models.wallet import PositionModel
 
     positions_result = await db.execute(
         select(PositionModel.user_id, func.count(PositionModel.id).label("count"))

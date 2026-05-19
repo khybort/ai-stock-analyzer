@@ -1,12 +1,13 @@
 """Recommendation engine service"""
-from typing import Optional
+import logging
 from decimal import Decimal
+from typing import Optional
+
 from src.domain.entities.analysis import Analysis
 from src.domain.entities.recommendation import Recommendation
 from src.domain.repositories.recommendation_repository import IRecommendationRepository
 from src.domain.repositories.stock_repository import IStockRepository
 from src.domain.services.recommendation_service import RecommendationService
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ class RecommendationEngine:
 
         # Get historical prices for trend analysis
         from datetime import datetime, timedelta
+
         from src.domain.value_objects.time_range import TimeRange
 
         end_time = datetime.utcnow()
@@ -102,10 +104,10 @@ class RecommendationEngine:
         risk_profile = None
         if user_id:
             try:
+                from src.infrastructure.database.base import AsyncSessionLocal
                 from src.infrastructure.database.repositories.risk_profile_repository import (
                     RiskProfileRepository,
                 )
-                from src.infrastructure.database.base import AsyncSessionLocal
 
                 async with AsyncSessionLocal() as session:
                     risk_repo = RiskProfileRepository(session)

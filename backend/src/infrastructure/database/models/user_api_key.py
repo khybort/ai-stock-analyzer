@@ -1,17 +1,11 @@
 """User API key database model"""
-from sqlalchemy import (
-    Column,
-    Integer,
-    String,
-    DateTime,
-    Boolean,
-    ForeignKey,
-    Enum as SQLEnum,
-    Index,
-)
+from sqlalchemy import Boolean, Column, DateTime
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import ForeignKey, Index, Integer, String
 from sqlalchemy.sql import func
-from src.infrastructure.database.base import Base
+
 from src.domain.entities.user_api_key import LLMProvider
+from src.infrastructure.database.base import Base
 
 
 class UserAPIKeyModel(Base):

@@ -1,8 +1,10 @@
 """LLM client for OpenAI and Anthropic"""
 import logging
-from typing import Optional, Dict, Any, List
+from typing import Any, Dict, List, Optional
+
 import openai
 from anthropic import Anthropic
+
 from src.config import settings
 from src.infrastructure.observability.llm_metrics import llm_call_timer
 

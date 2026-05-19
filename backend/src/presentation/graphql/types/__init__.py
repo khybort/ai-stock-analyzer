@@ -2,15 +2,15 @@
 GraphQL Types
 Clean Architecture - Presentation Layer
 """
-from .user import UserType, UserRoleEnum
-from .stock import StockType, StockPriceType
-from .analysis import AnalysisType, AnalysisStatusEnum, AnalysisTypeEnum
-from .schedule import ScheduleType, ScheduleFrequencyEnum, ScheduleStatusEnum
-from .widget import WidgetType, WidgetTypeEnum
-from .recommendation import RecommendationType
+from .analysis import AnalysisStatusEnum, AnalysisType, AnalysisTypeEnum
 from .api_key import APIKeyType, LLMProviderEnum
 from .dashboard import DashboardSummaryType
 from .monitoring import LogEntryType, LogStatsType
+from .recommendation import RecommendationType
+from .schedule import ScheduleFrequencyEnum, ScheduleStatusEnum, ScheduleType
+from .stock import StockPriceType, StockType
+from .user import UserRoleEnum, UserType
+from .widget import WidgetType, WidgetTypeEnum
 
 __all__ = [
     "UserType",

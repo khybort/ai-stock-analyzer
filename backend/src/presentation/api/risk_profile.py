@@ -1,17 +1,19 @@
 """Risk Profile API - AI-powered investment profiling"""
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from typing import Optional, List
-from pydantic import BaseModel, Field
-from decimal import Decimal
 from datetime import datetime
+from decimal import Decimal
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.domain.entities.user_api_key import LLMProvider
 from src.infrastructure.database.base import get_db
 from src.infrastructure.database.models.risk_profile import RiskProfileModel
+from src.infrastructure.database.repositories.user_api_key_repository import UserAPIKeyRepository
 from src.infrastructure.external.llm_factory import LLMFactory
 from src.infrastructure.external.market_screener import market_screener
-from src.domain.entities.user_api_key import LLMProvider
-from src.infrastructure.database.repositories.user_api_key_repository import UserAPIKeyRepository
 from src.presentation.api.auth import get_current_user
 
 router = APIRouter(prefix="/risk-profile", tags=["Risk Profile"])

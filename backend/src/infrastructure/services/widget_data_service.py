@@ -1,18 +1,19 @@
 """Widget data aggregation service"""
-from typing import Dict, Any, Optional
+import logging
 from datetime import datetime, timedelta
+from typing import Any, Dict, Optional
+
 from src.domain.entities.widget import Widget, WidgetType
-from src.infrastructure.database.repositories.stock_repository import StockRepository
+from src.domain.value_objects.symbol import Symbol
+from src.infrastructure.cache.redis_cache import cache
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
+from src.infrastructure.database.repositories.news_repository import NewsRepository
 from src.infrastructure.database.repositories.recommendation_repository import (
     RecommendationRepository,
 )
-from src.infrastructure.database.repositories.news_repository import NewsRepository
+from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
 from src.infrastructure.external.stock_data_factory import get_stock_data_client
-from src.infrastructure.cache.redis_cache import cache
-from src.domain.value_objects.symbol import Symbol
-import logging
 
 logger = logging.getLogger(__name__)
 

@@ -3,28 +3,29 @@ Wallet & Trading API endpoints
 Paper trading with virtual money
 Weekly deposit limits for users, unlimited for admins
 """
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field, field_validator
-from decimal import Decimal
-from datetime import datetime, timedelta
-from typing import Optional, List
 import uuid
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import List, Optional
 
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import and_, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.domain.entities.user import UserRole
+from src.domain.entities.wallet import TransactionStatus, TransactionType
 from src.infrastructure.database.base import get_db
-from src.presentation.middleware.auth import get_current_user
-from src.infrastructure.database.models.wallet import (
-    WalletModel,
-    TransactionModel,
-    PositionModel,
-    PortfolioSnapshotModel,
-)
 from src.infrastructure.database.models.stock import StockModel
 from src.infrastructure.database.models.user import UserModel
-from src.domain.entities.wallet import TransactionType, TransactionStatus
-from src.domain.entities.user import UserRole
+from src.infrastructure.database.models.wallet import (
+    PortfolioSnapshotModel,
+    PositionModel,
+    TransactionModel,
+    WalletModel,
+)
 from src.infrastructure.external.stock_data_factory import get_stock_data_client
-from sqlalchemy import select, func, and_
+from src.presentation.middleware.auth import get_current_user
 
 router = APIRouter(prefix="/wallet", tags=["Wallet & Trading"])
 

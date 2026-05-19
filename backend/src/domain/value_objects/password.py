@@ -1,5 +1,6 @@
 """Password value object"""
 import re
+
 import bcrypt
 
 # Bcrypt rounds

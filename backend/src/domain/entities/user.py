@@ -1,7 +1,7 @@
 """User entity"""
 from datetime import datetime
-from typing import Optional
 from enum import Enum
+from typing import Optional
 
 
 class UserRole(str, Enum):

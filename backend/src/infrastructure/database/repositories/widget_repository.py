@@ -1,7 +1,9 @@
 """Widget repository implementation"""
-from typing import Optional, List
-from sqlalchemy.ext.asyncio import AsyncSession
+from typing import List, Optional
+
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.domain.entities.widget import Widget, WidgetType
 from src.domain.repositories.widget_repository import IWidgetRepository
 from src.infrastructure.database.models.widget import WidgetModel

@@ -1,18 +1,11 @@
 """LLM model database model"""
-from sqlalchemy import (
-    Column,
-    Integer,
-    String,
-    DateTime,
-    Text,
-    ForeignKey,
-    JSON,
-    Enum as SQLEnum,
-    Index,
-)
+from sqlalchemy import JSON, Column, DateTime
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import ForeignKey, Index, Integer, String, Text
 from sqlalchemy.sql import func
-from src.infrastructure.database.base import Base
+
 from src.domain.entities.llm_model import ModelStatus, ModelType
+from src.infrastructure.database.base import Base
 
 
 class LLMModelModel(Base):

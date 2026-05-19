@@ -2,23 +2,24 @@
 Dynamic Portfolios & Trading Signals API
 ALL DATA IS REAL-TIME - No hardcoded or mock data
 """
-from fastapi import APIRouter, Depends, Query, HTTPException, status
-from pydantic import BaseModel
-from decimal import Decimal
 from datetime import datetime
-from typing import List, Optional, Dict, Any
+from decimal import Decimal
+from typing import Any, Dict, List, Optional
 
-from src.presentation.middleware.auth import get_current_user
-from src.infrastructure.external.portfolio_data import portfolio_service
-from src.infrastructure.external.portfolio_data_sources import enhanced_portfolio_service
-from src.infrastructure.external.stock_data_factory import get_stock_data_client
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.infrastructure.database.base import get_db
+from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.recommendation_repository import (
     RecommendationRepository,
 )
-from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
+from src.infrastructure.external.portfolio_data import portfolio_service
+from src.infrastructure.external.portfolio_data_sources import enhanced_portfolio_service
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.infrastructure.services.technical_analysis import TechnicalAnalysisService
-from sqlalchemy.ext.asyncio import AsyncSession
+from src.presentation.middleware.auth import get_current_user
 
 router = APIRouter(prefix="/portfolios", tags=["Portfolios & Signals"])
 
@@ -387,7 +388,8 @@ async def get_trading_signals(
     analysis_repo = AnalysisRepository(db)
 
     # Get recent recommendations for all stocks
-    from sqlalchemy import select, desc, or_
+    from sqlalchemy import desc, or_, select
+
     from src.infrastructure.database.models.recommendation import RecommendationModel
     from src.infrastructure.database.models.stock import StockModel
 

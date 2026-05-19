@@ -1,5 +1,6 @@
 """Tests for backtest domain entities"""
 from datetime import date
+
 from src.domain.entities.backtest import BacktestRequest, BacktestResult, StrategyType
 
 

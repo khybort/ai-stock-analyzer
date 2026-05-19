@@ -1,8 +1,10 @@
 """Schedule repository implementation"""
-from typing import Optional, List
 from datetime import datetime
+from typing import List, Optional
+
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+
 from src.domain.entities.schedule import Schedule, ScheduleStatus
 from src.domain.repositories.schedule_repository import IScheduleRepository
 from src.infrastructure.database.models.schedule import ScheduleModel

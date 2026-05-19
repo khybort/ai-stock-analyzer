@@ -2,6 +2,7 @@
 GraphQL API Key Input Types
 """
 from typing import Optional
+
 import strawberry
 
 

@@ -1,8 +1,8 @@
 """Recommendation entity"""
 from datetime import datetime
-from typing import Optional
 from decimal import Decimal
 from enum import Enum
+from typing import Optional
 
 
 class RecommendationType(str, Enum):

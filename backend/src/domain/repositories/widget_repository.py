@@ -1,6 +1,7 @@
 """Widget repository interface"""
 from abc import ABC, abstractmethod
-from typing import Optional, List
+from typing import List, Optional
+
 from src.domain.entities.widget import Widget, WidgetType
 
 

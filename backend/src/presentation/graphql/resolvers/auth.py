@@ -2,21 +2,22 @@
 GraphQL Auth Resolvers
 """
 from typing import Optional
+
+import strawberry
+from jose import JWTError, jwt
 from sqlalchemy.ext.asyncio import AsyncSession
 from strawberry.types import Info
-import strawberry
 
-from src.infrastructure.database.base import get_db
-from src.infrastructure.database.repositories.user_repository import UserRepository
+from src.config import settings
 from src.domain.entities.user import User, UserRole
 from src.domain.value_objects.email import Email
 from src.domain.value_objects.password import Password
-from src.presentation.middleware.auth import create_access_token, create_refresh_token
-from src.config import settings
-from src.presentation.graphql.types.user import UserType, UserRoleEnum
+from src.infrastructure.database.base import get_db
+from src.infrastructure.database.repositories.user_repository import UserRepository
+from src.presentation.graphql.inputs.auth import LoginInput, RefreshTokenInput, RegisterInput
 from src.presentation.graphql.types.auth import TokenResponse
-from src.presentation.graphql.inputs.auth import RegisterInput, LoginInput, RefreshTokenInput
-from jose import JWTError, jwt
+from src.presentation.graphql.types.user import UserRoleEnum, UserType
+from src.presentation.middleware.auth import create_access_token, create_refresh_token
 
 
 @strawberry.type

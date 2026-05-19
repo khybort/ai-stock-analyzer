@@ -1,12 +1,14 @@
 """Watchlist endpoints"""
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from src.infrastructure.database.base import get_db
-from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
-from src.infrastructure.database.repositories.stock_repository import StockRepository
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.domain.entities.watchlist import Watchlist
+from src.infrastructure.database.base import get_db
+from src.infrastructure.database.repositories.stock_repository import StockRepository
+from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
 from src.presentation.middleware.auth import get_current_user
 
 router = APIRouter(prefix="/watchlist", tags=["Watchlist"])

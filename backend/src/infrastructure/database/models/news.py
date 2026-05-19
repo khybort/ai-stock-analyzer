@@ -1,16 +1,17 @@
 """News article database model."""
 from sqlalchemy import (
     Column,
-    Integer,
-    String,
-    Text,
     DateTime,
-    Numeric,
     ForeignKey,
     Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.sql import func
+
 from src.infrastructure.database.base import Base
 
 

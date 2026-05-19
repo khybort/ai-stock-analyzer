@@ -1,6 +1,7 @@
 """Watchlist database model"""
-from sqlalchemy import Column, Integer, DateTime, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, UniqueConstraint
 from sqlalchemy.sql import func
+
 from src.infrastructure.database.base import Base
 
 

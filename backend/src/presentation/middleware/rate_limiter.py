@@ -1,8 +1,10 @@
 """Rate limiting middleware"""
-from typing import Dict
 from datetime import datetime, timedelta
-from fastapi import Request, HTTPException, status
+from typing import Dict
+
+from fastapi import HTTPException, Request, status
 from starlette.middleware.base import BaseHTTPMiddleware
+
 from src.infrastructure.cache.redis_cache import cache
 
 

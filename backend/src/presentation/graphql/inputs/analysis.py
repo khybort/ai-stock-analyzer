@@ -2,6 +2,7 @@
 GraphQL Analysis Input Types
 """
 from typing import Optional
+
 import strawberry
 
 

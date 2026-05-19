@@ -1,5 +1,6 @@
 """Create widget use case"""
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
+
 from src.domain.entities.widget import Widget, WidgetType
 from src.domain.repositories.widget_repository import IWidgetRepository
 

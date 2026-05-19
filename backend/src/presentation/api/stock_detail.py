@@ -1,31 +1,33 @@
 """Stock detail endpoint - Real-time data, analysis, and recommendation"""
-from fastapi import APIRouter, Depends, HTTPException, status, Query, WebSocket, WebSocketDisconnect
-from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
+import asyncio
 from datetime import datetime, timedelta
 from decimal import Decimal
-from src.infrastructure.database.base import get_db, AsyncSessionLocal
-from src.infrastructure.database.repositories.stock_repository import StockRepository
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from jose import JWTError, jwt
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.application.dtos.analysis import AnalysisResponse
+from src.application.dtos.recommendation import RecommendationResponse
+from src.application.dtos.stock import StockPriceResponse, StockResponse
+from src.application.dtos.stock_detail import (
+    AutomationStatus,
+    StockDetailResponse,
+    StockSearchDetailRequest,
+)
+from src.config import settings
+from src.infrastructure.cache.redis_cache import cache
+from src.infrastructure.database.base import AsyncSessionLocal, get_db
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.recommendation_repository import (
     RecommendationRepository,
 )
+from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.external.stock_data_factory import get_stock_data_client
-from src.infrastructure.cache.redis_cache import cache
 from src.infrastructure.services.real_time_stock_service import real_time_stock_service
-from src.application.dtos.stock_detail import (
-    StockDetailResponse,
-    StockSearchDetailRequest,
-    AutomationStatus,
-)
-from src.application.dtos.stock import StockResponse, StockPriceResponse
-from src.application.dtos.analysis import AnalysisResponse
-from src.application.dtos.recommendation import RecommendationResponse
 from src.presentation.middleware.auth import get_current_user
 from src.presentation.websocket.manager import manager
-from jose import JWTError, jwt
-from src.config import settings
-import asyncio
 
 router = APIRouter()
 
@@ -308,15 +310,15 @@ async def stock_detail_stream(
 
         # Send initial data
         async with AsyncSessionLocal() as session:
-            from src.infrastructure.database.repositories.stock_repository import StockRepository
+            from src.domain.value_objects.symbol import Symbol
             from src.infrastructure.database.repositories.analysis_repository import (
                 AnalysisRepository,
             )
             from src.infrastructure.database.repositories.recommendation_repository import (
                 RecommendationRepository,
             )
+            from src.infrastructure.database.repositories.stock_repository import StockRepository
             from src.infrastructure.external.stock_data_factory import get_stock_data_client
-            from src.domain.value_objects.symbol import Symbol
 
             stock_repo = StockRepository(session)
             analysis_repo = AnalysisRepository(session)

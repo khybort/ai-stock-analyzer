@@ -1,14 +1,15 @@
 """Authentication middleware"""
 from typing import Optional
-from fastapi import HTTPException, status, Depends
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.config import settings
 from src.domain.repositories.user_repository import IUserRepository
 from src.infrastructure.database.base import get_db
-from sqlalchemy.ext.asyncio import AsyncSession
 from src.infrastructure.database.repositories.user_repository import UserRepository
-
 
 security = HTTPBearer(auto_error=False)
 

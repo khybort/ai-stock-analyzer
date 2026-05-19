@@ -1,8 +1,10 @@
 """Recommendation repository implementation"""
-from typing import Optional, List
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, desc, and_
 from decimal import Decimal
+from typing import List, Optional
+
+from sqlalchemy import and_, desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.domain.entities.recommendation import Recommendation, RecommendationType
 from src.domain.repositories.recommendation_repository import IRecommendationRepository
 from src.infrastructure.database.models.recommendation import RecommendationModel

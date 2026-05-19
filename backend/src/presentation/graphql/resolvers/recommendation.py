@@ -1,18 +1,19 @@
 """
 GraphQL Recommendation Resolvers
 """
-from typing import Optional, List
-from strawberry.types import Info
-import strawberry
 from decimal import Decimal
+from typing import List, Optional
 
+import strawberry
+from strawberry.types import Info
+
+from src.application.use_cases.get_recommendations_use_case import GetRecommendationsUseCase
 from src.infrastructure.database.repositories.recommendation_repository import (
     RecommendationRepository,
 )
 from src.infrastructure.database.repositories.stock_repository import StockRepository
-from src.application.use_cases.get_recommendations_use_case import GetRecommendationsUseCase
-from src.presentation.graphql.types.recommendation import RecommendationType
 from src.presentation.graphql.middleware.auth import authenticate_graphql_request
+from src.presentation.graphql.types.recommendation import RecommendationType
 
 
 @strawberry.type

@@ -1,9 +1,9 @@
 """Risk Profile Entity - User investment profile for AI recommendations"""
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from enum import Enum
 from typing import Optional
-from decimal import Decimal
 
 
 class RiskTolerance(str, Enum):

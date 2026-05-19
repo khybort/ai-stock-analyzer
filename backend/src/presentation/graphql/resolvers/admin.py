@@ -2,14 +2,15 @@
 GraphQL Admin Resolvers
 """
 from typing import List, Optional
-from strawberry.types import Info
-import strawberry
 
-from src.infrastructure.database.repositories.user_repository import UserRepository
+import strawberry
+from strawberry.types import Info
+
 from src.domain.entities.user import UserRole
-from src.presentation.graphql.types.user import UserType, UserRoleEnum
+from src.infrastructure.database.repositories.user_repository import UserRepository
 from src.presentation.graphql.inputs.admin import UpdateUserRoleInput
 from src.presentation.graphql.middleware.auth import authenticate_graphql_request
+from src.presentation.graphql.types.user import UserRoleEnum, UserType
 
 
 @strawberry.type

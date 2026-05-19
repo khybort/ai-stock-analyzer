@@ -1,21 +1,22 @@
 """
 GraphQL Schedule Resolvers
 """
-from typing import Optional, List
-from strawberry.types import Info
-import strawberry
+from typing import List, Optional
 
-from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
-from src.infrastructure.database.repositories.stock_repository import StockRepository
+import strawberry
+from strawberry.types import Info
+
 from src.application.use_cases.create_schedule_use_case import CreateScheduleUseCase
 from src.domain.entities.schedule import ScheduleStatus
-from src.presentation.graphql.types.schedule import (
-    ScheduleType,
-    ScheduleFrequencyEnum,
-    ScheduleStatusEnum,
-)
+from src.infrastructure.database.repositories.schedule_repository import ScheduleRepository
+from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.presentation.graphql.inputs.schedule import CreateScheduleInput, UpdateScheduleInput
 from src.presentation.graphql.middleware.auth import authenticate_graphql_request
+from src.presentation.graphql.types.schedule import (
+    ScheduleFrequencyEnum,
+    ScheduleStatusEnum,
+    ScheduleType,
+)
 
 
 @strawberry.type

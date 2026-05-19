@@ -1,7 +1,9 @@
 """Dashboard DTOs"""
-from pydantic import BaseModel
-from typing import Optional, Dict, Any
 from decimal import Decimal
+from typing import Any, Dict, Optional
+
+from pydantic import BaseModel
+
 from src.application.dtos.recommendation import RecommendationResponse
 
 

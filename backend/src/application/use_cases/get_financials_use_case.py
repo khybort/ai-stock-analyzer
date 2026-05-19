@@ -1,6 +1,7 @@
 """Use case: get fundamental financial data for a symbol"""
 import logging
 from typing import Optional
+
 from src.domain.entities.financials import Financials
 from src.infrastructure.external.sec_financials_client import SECFinancialsClient
 

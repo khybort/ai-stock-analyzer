@@ -1,7 +1,7 @@
 """Time range value object"""
 from datetime import datetime, timedelta
-from typing import Optional
 from enum import Enum
+from typing import Optional
 
 
 class TimeRangeType(str, Enum):

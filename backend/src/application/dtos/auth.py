@@ -1,6 +1,7 @@
 """Authentication DTOs"""
+from typing import TYPE_CHECKING, Optional
+
 from pydantic import BaseModel, EmailStr, Field
-from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .auth import UserResponse

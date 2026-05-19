@@ -1,11 +1,12 @@
 """Model management service for our own LLM models"""
-from typing import Optional, List, Dict, Any
+import logging
+import os
+import subprocess
 from datetime import datetime
+from typing import Any, Dict, List, Optional
+
 from src.domain.entities.llm_model import LLMModel, ModelStatus, ModelType
 from src.infrastructure.database.repositories.llm_model_repository import LLMModelRepository
-import subprocess
-import os
-import logging
 
 logger = logging.getLogger(__name__)
 

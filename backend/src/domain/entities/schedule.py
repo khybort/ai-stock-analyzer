@@ -1,7 +1,7 @@
 """Schedule entity"""
 from datetime import datetime, timedelta
-from typing import Optional
 from enum import Enum
+from typing import Optional
 
 
 class ScheduleFrequency(str, Enum):

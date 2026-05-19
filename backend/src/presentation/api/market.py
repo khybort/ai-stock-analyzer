@@ -5,16 +5,16 @@ Endpoints:
 - GET /market/sector-health       — sector performance + sentiment
 - GET /market/intelligence-summary — AI overview hero block
 """
-from typing import Any, Dict, List, Optional
 import statistics
 from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
+from src.domain.repositories.stock_data_client import IStockDataClient
 from src.infrastructure.cache.redis_cache import cache
 from src.infrastructure.external.stock_data_factory import get_stock_data_client
-from src.domain.repositories.stock_data_client import IStockDataClient
 from src.presentation.middleware.auth import get_current_user
 
 router = APIRouter(prefix="/market", tags=["Market Intelligence"])

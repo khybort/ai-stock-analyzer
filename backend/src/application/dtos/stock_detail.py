@@ -1,11 +1,13 @@
 """Stock detail DTOs"""
-from pydantic import BaseModel
-from typing import Optional, Dict, Any, List
 from datetime import datetime
 from decimal import Decimal
-from src.application.dtos.stock import StockResponse, StockPriceResponse
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel
+
 from src.application.dtos.analysis import AnalysisResponse
 from src.application.dtos.recommendation import RecommendationResponse
+from src.application.dtos.stock import StockPriceResponse, StockResponse
 
 
 class AutomationStatus(BaseModel):

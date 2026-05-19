@@ -3,14 +3,15 @@ Dynamic Portfolio Data Fetcher
 All data fetched in real-time from SEC EDGAR, Yahoo Finance, and ETF APIs
 NO hardcoded or mock data - everything is live
 """
-import aiohttp
 import asyncio
-from typing import Optional, Dict, Any, List
+import logging
+import re
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from decimal import Decimal
-import logging
-import xml.etree.ElementTree as ET
-import re
+from typing import Any, Dict, List, Optional
+
+import aiohttp
 
 logger = logging.getLogger(__name__)
 

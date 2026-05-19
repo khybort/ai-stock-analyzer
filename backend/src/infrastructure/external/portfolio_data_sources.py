@@ -2,11 +2,13 @@
 Additional Portfolio Data Sources
 Multiple data providers for comprehensive portfolio information
 """
-import aiohttp
 import asyncio
-from typing import Optional, Dict, Any, List
-from datetime import datetime, timedelta
 import logging
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional
+
+import aiohttp
+
 from src.config import settings
 
 logger = logging.getLogger(__name__)
@@ -360,9 +362,9 @@ class EnhancedPortfolioDataService:
 
     def __init__(self):
         from src.infrastructure.external.portfolio_data import (
+            ETFDataClient,
             SECEdgarClient,
             YahooFinanceClient,
-            ETFDataClient,
         )
 
         self.sec_client = SECEdgarClient()

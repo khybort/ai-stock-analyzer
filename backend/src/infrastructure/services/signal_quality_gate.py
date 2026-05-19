@@ -12,7 +12,6 @@ from typing import List, Optional
 from src.domain.entities.recommendation import Recommendation, RecommendationType
 from src.domain.services.signal_scoring import SignalEvaluation
 
-
 # Common leveraged / inverse ETFs — reject because indicators on these
 # are meaningless (3x daily reset rebalance, decay).
 LEVERAGED_ETF_BLACKLIST = frozenset(

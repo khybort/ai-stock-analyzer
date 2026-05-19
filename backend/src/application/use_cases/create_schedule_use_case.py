@@ -1,6 +1,7 @@
 """Create schedule use case"""
 from datetime import datetime, timedelta
 from typing import Optional
+
 from src.domain.entities.schedule import Schedule, ScheduleFrequency, ScheduleStatus
 from src.domain.repositories.schedule_repository import IScheduleRepository
 from src.domain.repositories.stock_repository import IStockRepository

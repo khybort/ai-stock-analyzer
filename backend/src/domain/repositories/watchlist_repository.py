@@ -1,5 +1,6 @@
 """Watchlist repository interface"""
 from typing import List, Optional
+
 from src.domain.entities.watchlist import Watchlist
 
 

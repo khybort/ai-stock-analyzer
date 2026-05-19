@@ -1,9 +1,10 @@
 """Recommendation repository interface"""
 from abc import ABC, abstractmethod
-from typing import Optional, List
 from datetime import datetime
-from src.domain.entities.recommendation import Recommendation, RecommendationType
 from decimal import Decimal
+from typing import List, Optional
+
+from src.domain.entities.recommendation import Recommendation, RecommendationType
 
 
 class IRecommendationRepository(ABC):

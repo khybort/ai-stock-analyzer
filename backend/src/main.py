@@ -1,22 +1,23 @@
 """Main FastAPI application"""
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.gzip import GZipMiddleware
+import asyncio
 from contextlib import asynccontextmanager
 
+from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
 from src.config import settings
-from src.presentation.api import router as api_router
 from src.infrastructure.cache.redis_cache import cache
+from src.infrastructure.logging_config import setup_logging
 from src.infrastructure.messaging.kafka_producer import kafka_producer
+from src.presentation.api import router as api_router
 from src.presentation.middleware.error_handler import (
     exception_handler,
     http_exception_handler,
     validation_exception_handler,
 )
-from src.infrastructure.logging_config import setup_logging
-from fastapi.exceptions import RequestValidationError
-from starlette.exceptions import HTTPException as StarletteHTTPException
-import asyncio
 
 # Setup logging
 logger = setup_logging()
@@ -61,8 +62,8 @@ async def lifespan(app: FastAPI):
     if settings.KAFKA_ENABLED:
         try:
             from src.infrastructure.messaging.kafka_consumer import (
-                KafkaConsumerService,
                 EventHandlers,
+                KafkaConsumerService,
             )
 
             consumer = KafkaConsumerService(
@@ -111,12 +112,12 @@ app.add_middleware(
 # GZip compression middleware for better performance
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
-# Security headers middleware
-from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
-
 # Add security headers via custom middleware
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
+
+# Security headers middleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
 
 
@@ -189,8 +190,9 @@ async def readiness_check():
 
     # Check database
     try:
-        from src.infrastructure.database.base import AsyncSessionLocal
         from sqlalchemy import text
+
+        from src.infrastructure.database.base import AsyncSessionLocal
 
         async with AsyncSessionLocal() as session:
             await session.execute(text("SELECT 1"))

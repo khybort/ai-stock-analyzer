@@ -1,25 +1,27 @@
 """Analysis endpoints"""
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.ext.asyncio import AsyncSession
-from typing import Optional
 import logging
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.application.dtos.analysis import (
+    AnalysisListResponse,
+    AnalysisResponse,
+    CreateAnalysisRequest,
+)
+from src.application.dtos.llm import CreateAnalysisWithProviderRequest
+from src.application.use_cases.analyze_stock_use_case import AnalyzeStockUseCase
+from src.domain.entities.user_api_key import LLMProvider
+from src.domain.repositories.analysis_repository import IAnalysisRepository
+from src.domain.repositories.stock_repository import IStockRepository
+from src.domain.services.stock_analysis_service import StockAnalysisService
 from src.infrastructure.database.base import get_db
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.database.repositories.user_api_key_repository import UserAPIKeyRepository
-from src.domain.repositories.analysis_repository import IAnalysisRepository
-from src.domain.repositories.stock_repository import IStockRepository
-from src.domain.services.stock_analysis_service import StockAnalysisService
-from src.domain.entities.user_api_key import LLMProvider
-from src.application.use_cases.analyze_stock_use_case import AnalyzeStockUseCase
-from src.application.dtos.analysis import (
-    CreateAnalysisRequest,
-    AnalysisResponse,
-    AnalysisListResponse,
-)
-from src.application.dtos.llm import CreateAnalysisWithProviderRequest
-from src.presentation.middleware.auth import get_current_user
 from src.infrastructure.services.llm_rate_limiter import LLMRateLimiter
+from src.presentation.middleware.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 

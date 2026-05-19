@@ -1,7 +1,9 @@
 """LLM model repository implementation"""
-from typing import Optional, List
-from sqlalchemy.ext.asyncio import AsyncSession
+from typing import List, Optional
+
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.domain.entities.llm_model import LLMModel, ModelStatus, ModelType
 from src.infrastructure.database.models.llm_model import LLMModelModel
 

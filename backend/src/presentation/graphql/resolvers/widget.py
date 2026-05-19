@@ -1,16 +1,17 @@
 """
 GraphQL Widget Resolvers
 """
-from typing import Optional, List
-from strawberry.types import Info
-import strawberry
+from typing import List, Optional
 
-from src.infrastructure.database.repositories.widget_repository import WidgetRepository
+import strawberry
+from strawberry.types import Info
+
 from src.application.use_cases.create_widget_use_case import CreateWidgetUseCase
 from src.domain.entities.widget import WidgetType as WidgetTypeEnum
-from src.presentation.graphql.types.widget import WidgetType, WidgetTypeEnum
+from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.presentation.graphql.inputs.widget import CreateWidgetInput, UpdateWidgetInput
 from src.presentation.graphql.middleware.auth import authenticate_graphql_request
+from src.presentation.graphql.types.widget import WidgetType, WidgetTypeEnum
 
 
 @strawberry.type

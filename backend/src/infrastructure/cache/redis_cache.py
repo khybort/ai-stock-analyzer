@@ -1,7 +1,9 @@
 """Redis cache implementation"""
 import json
-from typing import Optional, Any
+from typing import Any, Optional
+
 import redis.asyncio as redis
+
 from src.config import settings
 
 

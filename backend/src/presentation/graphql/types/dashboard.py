@@ -2,10 +2,12 @@
 GraphQL Dashboard Types
 """
 from typing import List, Optional
+
 import strawberry
-from .stock import StockType
+
 from .analysis import AnalysisType
 from .recommendation import RecommendationType
+from .stock import StockType
 from .widget import WidgetType
 
 

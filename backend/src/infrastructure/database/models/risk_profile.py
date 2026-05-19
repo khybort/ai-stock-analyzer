@@ -1,24 +1,16 @@
 """Risk profile model: user's investment risk tolerance, goals, and AI assessment."""
-from sqlalchemy import (
-    Column,
-    Integer,
-    String,
-    Numeric,
-    Boolean,
-    Text,
-    DateTime,
-    ForeignKey,
-    Enum as SQLEnum,
-)
+from sqlalchemy import Boolean, Column, DateTime
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.sql import func
 
-from src.infrastructure.database.base import Base
 from src.domain.entities.risk_profile import (
-    RiskTolerance,
-    InvestmentGoal,
-    TimeHorizon,
     ExperienceLevel,
+    InvestmentGoal,
+    RiskTolerance,
+    TimeHorizon,
 )
+from src.infrastructure.database.base import Base
 
 
 class RiskProfileModel(Base):

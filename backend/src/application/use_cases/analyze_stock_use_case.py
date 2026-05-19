@@ -1,18 +1,19 @@
 """Analyze stock use case"""
-from typing import Dict, Any, Optional
-from decimal import Decimal
 import logging
-from src.domain.entities.analysis import Analysis, AnalysisType, AnalysisStatus
+from decimal import Decimal
+from typing import Any, Dict, Optional
+
+from src.application.use_cases.get_financials_use_case import GetFinancialsUseCase
+from src.domain.entities.analysis import Analysis, AnalysisStatus, AnalysisType
 from src.domain.entities.user_api_key import LLMProvider
 from src.domain.repositories.analysis_repository import IAnalysisRepository
 from src.domain.repositories.stock_repository import IStockRepository
-from src.infrastructure.database.repositories.user_api_key_repository import UserAPIKeyRepository
 from src.domain.services.stock_analysis_service import StockAnalysisService
-from src.infrastructure.external.llm_factory import LLMFactory
-from src.infrastructure.services.llm_rate_limiter import LLMRateLimiter
-from src.application.use_cases.get_financials_use_case import GetFinancialsUseCase
-from src.infrastructure.external.sec_financials_client import SECFinancialsClient
 from src.infrastructure.cache.redis_cache import cache
+from src.infrastructure.database.repositories.user_api_key_repository import UserAPIKeyRepository
+from src.infrastructure.external.llm_factory import LLMFactory
+from src.infrastructure.external.sec_financials_client import SECFinancialsClient
+from src.infrastructure.services.llm_rate_limiter import LLMRateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -204,8 +205,8 @@ class AnalyzeStockUseCase:
             completed_analysis = await self.complete_analysis(analysis.id, result)
 
             # Generate recommendation
-            from src.infrastructure.services.recommendation_engine import RecommendationEngine
             from src.domain.services.recommendation_service import RecommendationService
+            from src.infrastructure.services.recommendation_engine import RecommendationEngine
 
             recommendation_service = RecommendationService()
             engine = RecommendationEngine(
@@ -263,10 +264,10 @@ class AnalyzeStockUseCase:
     async def _get_user_risk_profile_context(self, user_id: int) -> Optional[Dict[str, Any]]:
         """Get user risk profile context for personalized analysis"""
         try:
+            from src.infrastructure.database.base import AsyncSessionLocal
             from src.infrastructure.database.repositories.risk_profile_repository import (
                 RiskProfileRepository,
             )
-            from src.infrastructure.database.base import AsyncSessionLocal
 
             async with AsyncSessionLocal() as session:
                 risk_repo = RiskProfileRepository(session)

@@ -1,7 +1,8 @@
 """Stock database models"""
-from sqlalchemy import Column, Integer, String, DateTime, Numeric, ForeignKey, Index
-from sqlalchemy.sql import func
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, Numeric, String
 from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+
 from src.infrastructure.database.base import Base
 
 

@@ -1,7 +1,8 @@
 """DCF (Discounted Cash Flow) valuation service"""
 import logging
 from typing import Optional
-from src.domain.entities.financials import Financials, DCFResult
+
+from src.domain.entities.financials import DCFResult, Financials
 
 logger = logging.getLogger(__name__)
 

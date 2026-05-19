@@ -1,6 +1,6 @@
 """Tests for DCFValuationService"""
+from src.domain.entities.financials import DCFResult, Financials, FinancialStatement
 from src.domain.services.dcf_valuation_service import DCFValuationService
-from src.domain.entities.financials import FinancialStatement, Financials, DCFResult
 
 
 def _make_financials(fcfs: list) -> Financials:

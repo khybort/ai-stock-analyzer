@@ -1,8 +1,11 @@
 """User database model"""
-from sqlalchemy import Column, Integer, String, DateTime, Enum as SQLEnum
+from sqlalchemy import Column, DateTime
+from sqlalchemy import Enum as SQLEnum
+from sqlalchemy import Integer, String
 from sqlalchemy.sql import func
-from src.infrastructure.database.base import Base
+
 from src.domain.entities.user import UserRole
+from src.infrastructure.database.base import Base
 
 
 class UserModel(Base):

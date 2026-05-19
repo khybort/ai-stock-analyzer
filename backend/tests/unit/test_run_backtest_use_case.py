@@ -1,10 +1,11 @@
 """Tests for RunBacktestUseCase"""
 from datetime import date
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from src.domain.entities.backtest import BacktestRequest, BacktestResult, StrategyType
+import pytest
+
 from src.application.use_cases.run_backtest_use_case import RunBacktestUseCase
+from src.domain.entities.backtest import BacktestRequest, BacktestResult, StrategyType
 
 
 def _make_fake_ohlcv(n: int = 150) -> list:

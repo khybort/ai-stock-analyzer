@@ -1,7 +1,9 @@
 """Tests for GetFinancialsUseCase"""
-import pytest
-from unittest.mock import AsyncMock, MagicMock
 from datetime import date
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
 from src.application.use_cases.get_financials_use_case import GetFinancialsUseCase
 from src.domain.entities.financials import Financials, FinancialStatement
 

@@ -1,25 +1,27 @@
 """Authentication endpoints"""
-from fastapi import APIRouter, Depends, HTTPException, status, Form
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Form, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.infrastructure.database.base import get_db
-from src.infrastructure.database.repositories.user_repository import UserRepository
+
+from src.application.dtos.auth import (
+    LoginRequest,
+    RefreshTokenRequest,
+    RegisterRequest,
+    TokenResponse,
+    UserResponse,
+)
+from src.config import settings
 from src.domain.entities.user import User, UserRole
 from src.domain.value_objects.email import Email
 from src.domain.value_objects.password import Password
-from src.application.dtos.auth import (
-    RegisterRequest,
-    LoginRequest,
-    TokenResponse,
-    RefreshTokenRequest,
-    UserResponse,
-)
+from src.infrastructure.database.base import get_db
+from src.infrastructure.database.repositories.user_repository import UserRepository
 from src.presentation.middleware.auth import (
     create_access_token,
     create_refresh_token,
     get_current_user,
 )
-from src.config import settings
-from typing import Optional
 
 router = APIRouter()
 

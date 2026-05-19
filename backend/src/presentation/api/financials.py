@@ -1,5 +1,6 @@
 """Fundamentals / financial statements endpoints"""
 from fastapi import APIRouter, Depends, HTTPException, status
+
 from src.application.use_cases.get_financials_use_case import GetFinancialsUseCase
 from src.domain.services.dcf_valuation_service import DCFValuationService
 from src.infrastructure.cache.redis_cache import cache

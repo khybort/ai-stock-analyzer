@@ -1,8 +1,9 @@
 """Recommendation domain service"""
-from typing import List, Optional, Dict, Any
 from decimal import Decimal
-from src.domain.entities.recommendation import Recommendation, RecommendationType
+from typing import Any, Dict, List, Optional
+
 from src.domain.entities.analysis import Analysis
+from src.domain.entities.recommendation import Recommendation, RecommendationType
 
 
 class RecommendationService:

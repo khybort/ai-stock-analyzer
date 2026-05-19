@@ -1,17 +1,19 @@
 """Widget endpoints"""
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
-from src.infrastructure.database.base import get_db
-from src.infrastructure.database.repositories.widget_repository import WidgetRepository
-from src.application.use_cases.create_widget_use_case import CreateWidgetUseCase
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.application.dtos.widget import (
     CreateWidgetRequest,
     UpdateWidgetRequest,
-    WidgetResponse,
-    WidgetListResponse,
     WidgetDataResponse,
+    WidgetListResponse,
+    WidgetResponse,
 )
+from src.application.use_cases.create_widget_use_case import CreateWidgetUseCase
+from src.infrastructure.database.base import get_db
+from src.infrastructure.database.repositories.widget_repository import WidgetRepository
 from src.presentation.middleware.auth import get_current_user
 
 router = APIRouter()
@@ -175,12 +177,12 @@ async def get_widget_data(
         )
 
     # Get widget data using service
-    from src.infrastructure.database.repositories.stock_repository import StockRepository
     from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
+    from src.infrastructure.database.repositories.news_repository import NewsRepository
     from src.infrastructure.database.repositories.recommendation_repository import (
         RecommendationRepository,
     )
-    from src.infrastructure.database.repositories.news_repository import NewsRepository
+    from src.infrastructure.database.repositories.stock_repository import StockRepository
     from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
     from src.infrastructure.services.widget_data_service import WidgetDataService
 
