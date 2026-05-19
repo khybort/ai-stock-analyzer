@@ -11,7 +11,6 @@ export * from './queries/recommendation';
 export * from './queries/dashboard';
 export * from './queries/apiKey';
 export * from './queries/admin';
-export * from './queries/monitoring';
 export * from './mutations/auth';
 export * from './mutations/analysis';
 export * from './mutations/schedule';

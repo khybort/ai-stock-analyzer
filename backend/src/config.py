@@ -119,6 +119,11 @@ class Settings(BaseSettings):
     SIGNAL_MAX_EMITTED_PER_CYCLE: int = 30
     SIGNAL_PER_SYMBOL_DELAY_SEC: float = 0.3  # rate-limit safety vs Yahoo
 
+    # Prometheus query endpoint — admin LLM usage panel hits this to surface
+    # the same data Grafana shows. In docker-compose this resolves over the
+    # internal network; in cloud deploys set to your scrape endpoint.
+    PROMETHEUS_URL: str = "http://prometheus:9090"
+
     class Config:
         env_file = ".env"
         case_sensitive = True

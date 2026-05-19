@@ -27,10 +27,32 @@ interface User {
   createdAt: string;
 }
 
+interface LLMUsageRow {
+  provider: string;
+  model: string;
+  operation: string;
+  tokens: Record<string, number>;
+  total_tokens: number;
+  cost_usd: number;
+  calls: number;
+  errors: number;
+}
+
+interface LLMUsage {
+  window: string;
+  total_tokens: number;
+  total_cost_usd: number;
+  total_calls: number;
+  error_calls: number;
+  breakdown: LLMUsageRow[];
+  error?: string;
+}
+
 interface SystemStats {
   totalUsers: number;
   totalAnalyses: number;
-  rateLimits: Record<string, { limit: number; used: number; remaining: number }>;
+  rateLimits: Record<string, { limit: number; used: number; remaining: number; error?: string }>;
+  llmUsage?: LLMUsage;
 }
 
 export default function AdminPage() {
@@ -43,18 +65,23 @@ export default function AdminPage() {
   const [adjustReason, setAdjustReason] = useState('');
   const [showAdjustModal, setShowAdjustModal] = useState(false);
   const [newRole, setNewRole] = useState('');
+  const [llmWindow, setLlmWindow] = useState<'1h' | '24h' | '7d'>('24h');
 
-  // Fetch system stats
+  // Fetch system stats — refetch when the LLM window changes
   const { data: stats, isLoading: statsLoading } = useQuery<SystemStats>({
-    queryKey: ['admin', 'stats'],
+    queryKey: ['admin', 'stats', llmWindow],
     queryFn: async () => {
-      const response = await apiClient.instance.get('/admin/stats');
+      const response = await apiClient.instance.get('/admin/stats', {
+        params: { window: llmWindow },
+      });
       return {
         totalUsers: response.data.total_users,
         totalAnalyses: response.data.total_analyses,
         rateLimits: response.data.rate_limits,
+        llmUsage: response.data.llm_usage as LLMUsage | undefined,
       };
     },
+    refetchInterval: 30_000,
   });
 
   // Fetch users with details
@@ -291,15 +318,18 @@ export default function AdminPage() {
             )}
           </div>
 
-          {/* LLM Rate Limits */}
+          {/* LLM Rate Limits — user-initiated hourly quota (Redis-backed) */}
           {stats?.rateLimits && Object.keys(stats.rateLimits).length > 0 && (
             <div className="mt-8 bg-slate-800/50 rounded-xl border border-slate-700/50 p-6">
-              <h2 className="text-xl font-semibold text-white mb-4">LLM Rate Limits</h2>
+              <div className="flex items-baseline justify-between mb-4">
+                <h2 className="text-xl font-semibold text-white">LLM Rate Limits</h2>
+                <p className="text-xs text-slate-500">User-initiated only · hourly window</p>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 {Object.entries(stats.rateLimits).map(([provider, limits]) => (
                   <div key={provider} className="bg-slate-700/30 rounded-lg p-4">
                     <p className="text-white font-medium capitalize mb-2">{provider}</p>
-                    {'error' in limits ? (
+                    {'error' in limits && limits.error ? (
                       <p className="text-red-400 text-sm">{limits.error}</p>
                     ) : (
                       <>
@@ -318,6 +348,127 @@ export default function AdminPage() {
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* LLM Usage (Prometheus) — system-wide, includes background jobs */}
+          {stats?.llmUsage && !stats.llmUsage.error && (
+            <div className="mt-8 bg-slate-800/50 rounded-xl border border-slate-700/50 p-6">
+              <div className="flex items-baseline justify-between mb-4">
+                <h2 className="text-xl font-semibold text-white">LLM Usage</h2>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-slate-500">Window:</span>
+                  {(['1h', '24h', '7d'] as const).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => setLlmWindow(w)}
+                      className={`px-3 py-1 text-xs rounded-md font-medium ${
+                        llmWindow === w
+                          ? 'bg-indigo-500 text-white'
+                          : 'bg-slate-700/50 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {w}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                <div className="bg-slate-700/30 rounded-lg p-4">
+                  <p className="text-slate-400 text-xs uppercase">Total Tokens</p>
+                  <p className="text-2xl font-bold text-white font-mono">
+                    {stats.llmUsage.total_tokens.toLocaleString()}
+                  </p>
+                </div>
+                <div className="bg-slate-700/30 rounded-lg p-4">
+                  <p className="text-slate-400 text-xs uppercase">Cost (USD)</p>
+                  <p className="text-2xl font-bold text-emerald-300 font-mono">
+                    ${stats.llmUsage.total_cost_usd.toFixed(4)}
+                  </p>
+                </div>
+                <div className="bg-slate-700/30 rounded-lg p-4">
+                  <p className="text-slate-400 text-xs uppercase">Calls</p>
+                  <p className="text-2xl font-bold text-white font-mono">
+                    {stats.llmUsage.total_calls.toLocaleString()}
+                  </p>
+                </div>
+                <div className="bg-slate-700/30 rounded-lg p-4">
+                  <p className="text-slate-400 text-xs uppercase">Errors</p>
+                  <p
+                    className={`text-2xl font-bold font-mono ${
+                      stats.llmUsage.error_calls > 0 ? 'text-red-400' : 'text-white'
+                    }`}
+                  >
+                    {stats.llmUsage.error_calls.toLocaleString()}
+                  </p>
+                </div>
+              </div>
+
+              {stats.llmUsage.breakdown.length > 0 ? (
+                <div className="overflow-x-auto rounded-lg border border-slate-700">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-700/50 text-slate-300">
+                      <tr>
+                        <th className="px-3 py-2 text-left">Provider</th>
+                        <th className="px-3 py-2 text-left">Model</th>
+                        <th className="px-3 py-2 text-left">Operation</th>
+                        <th className="px-3 py-2 text-right">Input</th>
+                        <th className="px-3 py-2 text-right">Output</th>
+                        <th className="px-3 py-2 text-right">Cache Read</th>
+                        <th className="px-3 py-2 text-right">Calls</th>
+                        <th className="px-3 py-2 text-right">Cost (USD)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {stats.llmUsage.breakdown.map((row) => (
+                        <tr
+                          key={`${row.provider}/${row.model}/${row.operation}`}
+                          className="border-t border-slate-700/50"
+                        >
+                          <td className="px-3 py-2 text-white capitalize">{row.provider}</td>
+                          <td className="px-3 py-2 text-slate-200 font-mono text-xs">{row.model}</td>
+                          <td className="px-3 py-2 text-slate-300">{row.operation}</td>
+                          <td className="px-3 py-2 text-right text-slate-200 font-mono">
+                            {(row.tokens.input ?? 0).toLocaleString()}
+                          </td>
+                          <td className="px-3 py-2 text-right text-slate-200 font-mono">
+                            {(row.tokens.output ?? 0).toLocaleString()}
+                          </td>
+                          <td className="px-3 py-2 text-right text-slate-400 font-mono">
+                            {(row.tokens.cache_read ?? 0).toLocaleString()}
+                          </td>
+                          <td className="px-3 py-2 text-right text-slate-200 font-mono">
+                            {row.calls.toLocaleString()}
+                            {row.errors > 0 && (
+                              <span className="text-red-400 text-xs"> ({row.errors} err)</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-right text-emerald-300 font-mono">
+                            ${row.cost_usd.toFixed(4)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500">
+                  No LLM calls recorded in this window. Trigger an analysis or wait for the next
+                  signal cycle.
+                </p>
+              )}
+              <p className="text-xs text-slate-500 mt-3">
+                Source: Prometheus · sample interval 15s · refresh 30s
+              </p>
+            </div>
+          )}
+          {stats?.llmUsage?.error && (
+            <div className="mt-8 bg-slate-800/50 rounded-xl border border-red-500/30 p-6">
+              <h2 className="text-xl font-semibold text-white mb-2">LLM Usage</h2>
+              <p className="text-sm text-red-300">
+                Could not reach Prometheus: {stats.llmUsage.error}
+              </p>
             </div>
           )}
         </div>

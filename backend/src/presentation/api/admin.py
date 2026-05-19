@@ -191,10 +191,15 @@ async def list_all_analyses(
 
 @router.get("/stats")
 async def get_system_stats(
+    window: str = "24h",
     current_user: dict = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get system statistics (admin only)"""
+    """Get system statistics (admin only).
+
+    `window` is a Prometheus range (e.g. "1h", "24h", "7d") used by the LLM
+    usage aggregations. Rate limit counters are always hourly (Redis-backed).
+    """
     user_repo = UserRepository(db)
     analysis_repo = AnalysisRepository(db)
 
@@ -205,7 +210,7 @@ async def get_system_stats(
     completed_analyses = await analysis_repo.get_by_status(AnalysisStatus.COMPLETED, limit=10000)
     total_analyses = len(completed_analyses)  # Approximate count
 
-    # Get rate limit statuses for all providers
+    # Get rate limit statuses for all providers (user-initiated quota counters)
     rate_limits = {}
     for provider in LLMProvider:
         try:
@@ -218,10 +223,24 @@ async def get_system_stats(
         except Exception as e:
             rate_limits[provider.value] = {"error": str(e)}
 
+    # System-wide LLM usage from Prometheus — captures background tasks
+    # (news sentiment, signal enrichment, scheduled scans) that bypass the
+    # user-initiated rate limiter.
+    llm_usage: dict = {}
+    try:
+        from src.infrastructure.observability.prometheus_query import (
+            get_llm_usage_summary,
+        )
+
+        llm_usage = await get_llm_usage_summary(window=window)
+    except Exception as e:
+        llm_usage = {"error": str(e), "window": window}
+
     return {
         "total_users": total_users,
         "total_analyses": total_analyses,
         "rate_limits": rate_limits,
+        "llm_usage": llm_usage,
     }
 
 

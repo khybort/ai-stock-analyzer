@@ -28,7 +28,6 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/widgets', label: 'Widgets', icon: 'widgets' },
   { href: '/schedules', label: 'Schedules', icon: 'schedule' },
   { href: '/admin', label: 'Admin', icon: 'admin_panel_settings', adminOnly: true },
-  { href: '/monitoring', label: 'Monitoring', icon: 'monitoring', adminOnly: true },
 ];
 
 export default function MainLayout({ children }: MainLayoutProps) {
