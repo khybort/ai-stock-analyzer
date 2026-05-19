@@ -351,3 +351,69 @@ docker logs stock-analyzer-promtail
 - [LogQL Documentation](https://grafana.com/docs/loki/latest/logql/)
 - [Promtail Documentation](https://grafana.com/docs/loki/latest/clients/promtail/)
 
+
+---
+
+## 🔍 Production LLM Metrics
+
+LLM token consumption + cost is recorded by
+`backend/src/infrastructure/observability/llm_metrics.py` on every
+Anthropic / OpenAI / Gemini call and exposed as Prometheus counters
+(`llm_tokens_total`, `llm_calls_total`, `llm_cost_usd_total`,
+`llm_call_duration_seconds`).
+
+### Make-based snapshot (zero extra infra)
+
+`/api/v1/admin/llm-metrics` on the backend merges the web service's own
+Prometheus output with the Celery worker's `/metrics` (fetched over
+Railway's internal network). The Make targets curl that endpoint and
+print a parsed summary:
+
+```bash
+# One-time: copy the template, fill in admin creds
+cat > .env.production <<'INNER'
+PROD_API_URL=https://ai-stock-analyzer-production.up.railway.app
+ADMIN_EMAIL=admin@stockanalyzer.com
+ADMIN_PASSWORD=*****
+INNER
+
+make llm-summary        # totals + per (provider, model)
+make llm-cost           # cost breakdown
+make llm-by-operation   # tokens per operation × token_type
+make llm-watch          # refresh every 30s
+```
+
+`.env.production` is gitignored (`.env*` rule). `make llm-tokens-local`
+hits the unauthenticated local backend for sanity-checking before pushing.
+
+### Live dashboard — Grafana Cloud Free
+
+The local dashboard at `grafana/dashboards/llm-token-consumption.json`
+can be mirrored in Grafana Cloud's free tier (10k active series, 14-day
+retention) at zero monthly cost.
+
+1. Sign up at https://grafana.com/auth/sign-up/create-user
+2. Connections → Add new connection → Hosted Prometheus metrics → Send metrics.
+   Copy the **remote_write URL**, **username** (numeric), and create an
+   **API token** with Editor scope.
+3. Set the three Railway env vars on `ai-stock-analyzer`, `celery-worker`,
+   and `celery-beat` (Shared Variables is the cleanest place):
+   ```
+   GRAFANA_CLOUD_REMOTE_WRITE_URL=https://prometheus-prod-xx.grafana.net/api/prom/push
+   GRAFANA_CLOUD_USERNAME=123456
+   GRAFANA_CLOUD_API_KEY=glc_eyJ…
+   ```
+4. Install the optional push library — append to `backend/requirements.txt`:
+   ```
+   prometheus-remote-write==0.0.4
+   ```
+   Then rebuild the backend image (CD auto-rebuilds on push).
+5. Celery beat runs `push_llm_metrics_to_grafana_cloud` every minute.
+   Watch the worker logs: `Grafana Cloud push: sent N series`.
+6. In Grafana Cloud → Dashboards → Import → paste the contents of
+   `grafana/dashboards/llm-token-consumption.json`. No JSON edits needed
+   (the dashboard queries unprefixed metric names which Grafana Cloud
+   preserves).
+
+If any of the three env vars is unset, the push task is a no-op — leaving
+it enabled in dev / staging is safe.

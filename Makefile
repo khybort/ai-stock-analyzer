@@ -4,6 +4,7 @@
 .PHONY: test test-backend test-frontend test-coverage
 .PHONY: lint format type-check
 .PHONY: shell-backend shell-db health status caddy-trust caddy-untrust
+.PHONY: llm-summary llm-cost llm-by-operation llm-watch llm-tokens-local _llm-token
 
 # Load .env so health checks / URLs match the active Caddy ports.
 -include .env
@@ -363,4 +364,50 @@ quick-start: up-build db-migrate health ## Quick start: build, start, migrate, a
 	@echo "  • Check status:   make status"
 	@echo "  • Stop services:  make down"
 	@echo ""
+
+##@ LLM Metrics (Production)
+
+# Pull token / cost telemetry from the production backend. The backend
+# exposes /api/v1/admin/llm-metrics which merges web + celery-worker
+# Prometheus output. Requires .env.production with PROD_API_URL,
+# ADMIN_EMAIL and ADMIN_PASSWORD. Example:
+#
+#   PROD_API_URL=https://ai-stock-analyzer-production.up.railway.app
+#   ADMIN_EMAIL=admin@stockanalyzer.com
+#   ADMIN_PASSWORD=*****
+#
+# .env.production is gitignored.
+-include .env.production
+
+PROD_API_URL ?= https://ai-stock-analyzer-production.up.railway.app
+
+_llm-token:
+	@curl -sk -X POST "$(PROD_API_URL)/api/v1/auth/login" \
+	  -F "username=$$ADMIN_EMAIL" -F "password=$$ADMIN_PASSWORD" \
+	  | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])"
+
+llm-summary: ## Snapshot of prod LLM token consumption + cost
+	@TOKEN=$$( $(MAKE) -s _llm-token ); \
+	curl -sk "$(PROD_API_URL)/api/v1/admin/llm-metrics" \
+	  -H "Authorization: Bearer $$TOKEN" \
+	  | python3 scripts/llm_metrics_summary.py --mode summary
+
+llm-cost: ## Per (provider, model, operation) cost breakdown
+	@TOKEN=$$( $(MAKE) -s _llm-token ); \
+	curl -sk "$(PROD_API_URL)/api/v1/admin/llm-metrics" \
+	  -H "Authorization: Bearer $$TOKEN" \
+	  | python3 scripts/llm_metrics_summary.py --mode cost
+
+llm-by-operation: ## Tokens per operation split by token type
+	@TOKEN=$$( $(MAKE) -s _llm-token ); \
+	curl -sk "$(PROD_API_URL)/api/v1/admin/llm-metrics" \
+	  -H "Authorization: Bearer $$TOKEN" \
+	  | python3 scripts/llm_metrics_summary.py --mode by-operation
+
+llm-watch: ## Loop llm-summary every 30s (Ctrl-C to stop)
+	@while true; do clear; $(MAKE) --no-print-directory llm-summary; sleep 30; done
+
+llm-tokens-local: ## Same summary against local backend (no auth)
+	@docker exec stock-analyzer-api curl -s http://localhost:8000/metrics \
+	  | python3 scripts/llm_metrics_summary.py --mode summary
 

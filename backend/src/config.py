@@ -21,6 +21,16 @@ class Settings(BaseSettings):
     # backend on every new deployment URL.
     CORS_ORIGIN_REGEX: Optional[str] = r"https://([a-zA-Z0-9-]+\.)*vercel\.app"
 
+    # Where to scrape Celery worker prometheus metrics from. Local dev
+    # uses the compose service name; Railway uses the project-internal DNS.
+    WORKER_METRICS_URL: str = "http://celery-worker:9100/metrics"
+
+    # Grafana Cloud remote_write — set these three to enable hourly push.
+    # Unset → push task is a no-op, system runs unchanged.
+    GRAFANA_CLOUD_REMOTE_WRITE_URL: Optional[str] = None
+    GRAFANA_CLOUD_USERNAME: Optional[str] = None
+    GRAFANA_CLOUD_API_KEY: Optional[str] = None
+
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://user:password@localhost:5432/stock_analyzer"
     DATABASE_ECHO: bool = False

@@ -89,6 +89,15 @@ celery_app.conf.update(
     broker_connection_retry_on_startup=True,
     beat_schedule={
         # ============================================================
+        # OBSERVABILITY
+        # ============================================================
+        # Push LLM token / cost metrics to Grafana Cloud every minute.
+        # No-op when GRAFANA_CLOUD_* settings are unset.
+        "push-llm-metrics-to-grafana-cloud": {
+            "task": "push_llm_metrics_to_grafana_cloud",
+            "schedule": crontab(minute="*"),
+        },
+        # ============================================================
         # USER SCHEDULES
         # ============================================================
         "check-scheduled-analyses": {

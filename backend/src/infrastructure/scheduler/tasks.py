@@ -1941,3 +1941,25 @@ def analyze_news_sentiment_task(self, stock_id: int, symbol: str):
     except Exception as e:
         logger.error(f"analyze_news_sentiment_task error for {symbol}: {e}", exc_info=True)
         return {"status": "error", "error": str(e)}
+
+
+# ============================================================================
+# OBSERVABILITY: push LLM metrics to Grafana Cloud
+# ============================================================================
+
+
+@celery_app.task(name="push_llm_metrics_to_grafana_cloud")
+def push_llm_metrics_to_grafana_cloud():
+    """Push backend + worker prometheus samples to Grafana Cloud.
+
+    Scheduled every minute by celery beat. No-op when GRAFANA_CLOUD_*
+    settings are unset, so safe to keep enabled across environments.
+    """
+    from src.infrastructure.observability.remote_write import push_to_grafana_cloud
+
+    try:
+        run_async(push_to_grafana_cloud())
+        return {"status": "ok"}
+    except Exception as e:
+        logger.warning(f"Grafana Cloud push task error: {e}")
+        return {"status": "error", "error": str(e)}

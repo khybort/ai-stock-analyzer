@@ -1,15 +1,20 @@
 """Admin endpoints with role-based access"""
+import logging
 import uuid
 from decimal import Decimal
 from typing import List, Optional
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.dtos.analysis import AnalysisResponse
 from src.application.dtos.auth import UserResponse
+from src.config import settings
 from src.domain.entities.user import UserRole
 from src.domain.entities.user_api_key import LLMProvider
 from src.domain.entities.wallet import TransactionStatus, TransactionType
@@ -20,6 +25,8 @@ from src.infrastructure.database.repositories.analysis_repository import Analysi
 from src.infrastructure.database.repositories.user_repository import UserRepository
 from src.infrastructure.services.llm_rate_limiter import LLMRateLimiter
 from src.presentation.middleware.role_based_auth import require_admin
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -428,3 +435,33 @@ async def get_user_wallet(
             for t in transactions
         ],
     }
+
+
+@router.get("/llm-metrics", response_class=Response)
+async def get_llm_metrics(current_user: dict = Depends(require_admin)):
+    """Combined Prometheus metrics from web + celery worker.
+
+    Returns the merged text body so `make llm-summary` (or any Prometheus
+    consumer) can parse a single response. Worker metrics are fetched via
+    `settings.WORKER_METRICS_URL` over Railway's internal network; if the
+    worker is unreachable, web-only metrics are returned with a comment
+    line marking the failure so partial data still flows through.
+    """
+    web_body = generate_latest().decode("utf-8", errors="replace")
+    parts: List[str] = [web_body]
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(settings.WORKER_METRICS_URL)
+            if resp.status_code == 200:
+                parts.append(resp.text)
+            else:
+                parts.append(
+                    f"# worker_metrics_error: HTTP {resp.status_code} from "
+                    f"{settings.WORKER_METRICS_URL}\n"
+                )
+    except Exception as e:  # pragma: no cover — network failure path
+        logger.warning("Could not fetch worker metrics: %s", e)
+        parts.append(f"# worker_metrics_error: {type(e).__name__}: {e}\n")
+
+    return Response(content="\n".join(parts), media_type=CONTENT_TYPE_LATEST)

@@ -23,46 +23,55 @@ from src.presentation.middleware.error_handler import (
 logger = setup_logging()
 
 
-def _run_consumer_sync(consumer, main_loop):
-    """Pull messages off Kafka in a thread; dispatch each handler back to the
-    FastAPI event loop via run_coroutine_threadsafe.
+async def _consume_kafka_loop(consumer):
+    """Pump Kafka messages on the main FastAPI event loop.
 
-    Why bridge: handlers touch state owned by the main loop (the Redis async
-    client, the WebSocket ConnectionManager). Running them on a separate
-    event loop in this thread caused HTTP requests to hang because the
-    handlers awaited futures bound to a different loop and never resolved.
+    Why not a thread: a synchronous `for message in consumer:` loop runs in
+    a non-daemon thread, which keeps the process alive when uvicorn --reload
+    tries to restart on code change. That made the API freeze for the entire
+    grace period while the new worker waited for the old one to die.
+
+    Polling in 200ms chunks via asyncio.to_thread lets us cleanly cancel the
+    task on shutdown, and handlers run on the same loop that owns Redis +
+    WebSocket state, so cache.set / manager.broadcast don't deadlock.
     """
     try:
-        consumer.connect()
+        await asyncio.to_thread(consumer.connect)
     except Exception as e:
         logger.error(f"Kafka consumer connect failed: {e}", exc_info=True)
         return
 
     try:
-        for message in consumer._consumer:
-            topic = message.topic
-            value = message.value
-            handler = consumer._handlers.get(topic)
-            if not handler:
+        while True:
+            # poll returns dict[TopicPartition, list[ConsumerRecord]]; 200ms
+            # poll is short enough to react to cancellation promptly.
+            records = await asyncio.to_thread(consumer._consumer.poll, 200)
+            if not records:
                 continue
-            try:
-                if asyncio.iscoroutinefunction(handler):
-                    fut = asyncio.run_coroutine_threadsafe(handler(value), main_loop)
-
-                    def _log_err(f):
-                        exc = f.exception()
-                        if exc is not None:
-                            logger.warning(f"consumer handler error on {topic}: {exc}")
-
-                    fut.add_done_callback(_log_err)
-                else:
-                    handler(value)
-            except Exception as e:  # pragma: no cover
-                logger.error(f"kafka consumer dispatch failed for {topic}: {e}")
+            for messages in records.values():
+                for msg in messages:
+                    handler = consumer._handlers.get(msg.topic)
+                    if not handler:
+                        continue
+                    try:
+                        if asyncio.iscoroutinefunction(handler):
+                            await handler(msg.value)
+                        else:
+                            handler(msg.value)
+                    except Exception as e:
+                        logger.warning(
+                            f"consumer handler error on {msg.topic}: {e}"
+                        )
+    except asyncio.CancelledError:
+        logger.info("Kafka consumer loop cancelled — shutting down")
+        raise
     except Exception as e:
-        logger.error(f"Kafka consumer thread crashed: {e}", exc_info=True)
+        logger.error(f"Kafka consumer loop crashed: {e}", exc_info=True)
     finally:
-        consumer.disconnect()
+        try:
+            await asyncio.to_thread(consumer.disconnect)
+        except Exception:
+            pass
 
 
 @asynccontextmanager
@@ -88,7 +97,7 @@ async def lifespan(app: FastAPI):
 
     # Start Kafka consumer in background — fans out events to WebSocket
     # subscribers (live signal feed, news_signal, notifications, etc.).
-    consumer = None
+    consumer_task = None
     if settings.KAFKA_ENABLED:
         try:
             from src.infrastructure.messaging.kafka_consumer import (
@@ -104,13 +113,9 @@ async def lifespan(app: FastAPI):
             consumer.register_handler("stock-updates", EventHandlers.handle_stock_update)
             consumer.register_handler("analysis-completed", EventHandlers.handle_analysis_completed)
             consumer.register_handler("notifications", EventHandlers.handle_notification)
-            # start_consuming is a synchronous blocking loop — run in a thread.
-            # Hand it the running FastAPI loop so handlers re-enter on the
-            # same loop that owns Redis/WebSocket state.
-            main_loop = asyncio.get_running_loop()
-            asyncio.create_task(asyncio.to_thread(_run_consumer_sync, consumer, main_loop))
+            consumer_task = asyncio.create_task(_consume_kafka_loop(consumer))
             logger.info(
-                "Kafka consumer started for market-updates + stock-updates + analysis-completed + notifications"
+                "Kafka consumer task started for market-updates + stock-updates + analysis-completed + notifications"
             )
         except Exception as e:
             logger.warning(f"Failed to start Kafka consumer: {e}")
@@ -119,6 +124,12 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     logger.info(f"Shutting down {settings.APP_NAME}")
+    if consumer_task is not None:
+        consumer_task.cancel()
+        try:
+            await asyncio.wait_for(consumer_task, timeout=2)
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            pass
     from src.infrastructure.services.real_time_stock_service import real_time_stock_service
 
     real_time_stock_service.stop()
