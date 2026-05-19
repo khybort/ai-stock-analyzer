@@ -8,6 +8,8 @@ from .widget import WidgetModel
 from .user_api_key import UserAPIKeyModel
 from .llm_model import LLMModelModel
 from .watchlist import WatchlistModel
+from .wallet import WalletModel, TransactionModel, PositionModel, PortfolioSnapshotModel
+from .risk_profile import RiskProfileModel
 
 __all__ = [
     "UserModel",
@@ -20,5 +22,10 @@ __all__ = [
     "UserAPIKeyModel",
     "LLMModelModel",
     "WatchlistModel",
+    "WalletModel",
+    "TransactionModel",
+    "PositionModel",
+    "PortfolioSnapshotModel",
+    "RiskProfileModel",
 ]
 

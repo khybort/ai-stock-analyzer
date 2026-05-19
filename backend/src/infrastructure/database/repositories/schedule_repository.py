@@ -71,6 +71,16 @@ class ScheduleRepository(IScheduleRepository):
         schedule_models = result.scalars().all()
         return [self._to_entity(model) for model in schedule_models]
     
+    async def get_all_active(self) -> List[Schedule]:
+        """Get every schedule whose status is ACTIVE."""
+        result = await self._session.execute(
+            select(ScheduleModel)
+            .where(ScheduleModel.status == ScheduleStatus.ACTIVE)
+            .order_by(ScheduleModel.next_run)
+        )
+        schedule_models = result.scalars().all()
+        return [self._to_entity(model) for model in schedule_models]
+
     async def update(self, schedule: Schedule) -> Schedule:
         """Update schedule"""
         result = await self._session.execute(
