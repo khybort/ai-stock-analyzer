@@ -26,10 +26,14 @@ ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Admin123!")
 
 
 async def seed(database_url: str) -> None:
+    # Strip libpq-only ?sslmode=… etc. so asyncpg accepts the URL.
+    from src.infrastructure.database.base import _adapt_url_for_asyncpg
+
+    clean_url, ssl_args = _adapt_url_for_asyncpg(database_url)
     engine = create_async_engine(
-        database_url,
+        clean_url,
         echo=False,
-        connect_args={"statement_cache_size": 0},  # Neon pooler compatibility
+        connect_args={"statement_cache_size": 0, **ssl_args},
     )
     async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
