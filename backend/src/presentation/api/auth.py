@@ -2,6 +2,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.dtos.auth import (
@@ -197,3 +198,55 @@ async def get_current_user_info(
         email=user.email,
         role=user.role.value,
     )
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=Password.MIN_LENGTH, max_length=Password.MAX_LENGTH)
+
+
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+async def change_password(
+    request: ChangePasswordRequest,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Change the authenticated user's password.
+
+    Verifies the supplied current password against the stored bcrypt hash,
+    then replaces it with a freshly-hashed new password. JWTs already issued
+    remain valid (stateless tokens) — clients should re-login or refresh.
+    """
+    if request.current_password == request.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must differ from current password",
+        )
+
+    user_repo = UserRepository(db)
+    user = await user_repo.get_by_id(current_user["user_id"])
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+
+    existing = Password(user.password_hash, is_hashed=True)
+    if not existing.verify(request.current_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current password is incorrect",
+        )
+
+    try:
+        new_pw = Password(request.new_password)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e) or "Password does not meet requirements",
+        )
+
+    user.password_hash = new_pw.hashed_value
+    await user_repo.update(user)
+    await db.commit()
+    return None

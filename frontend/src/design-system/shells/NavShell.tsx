@@ -30,6 +30,9 @@ interface NavShellProps {
   searchSlot?: ReactNode;
   liveStatus?: { label: string; sublabel?: string };
   topRight?: ReactNode;
+  /** Custom slot for the notifications bell — when omitted, NavShell
+   * doesn't render anything in its place (no dead UI affordances). */
+  notificationsSlot?: ReactNode;
   onLogout?: () => void;
   isAdmin?: boolean;
   children: ReactNode;
@@ -46,12 +49,13 @@ export function NavShell({
   searchSlot,
   liveStatus,
   topRight,
+  notificationsSlot,
   onLogout,
   isAdmin,
   children,
 }: NavShellProps) {
   const router = useRouter();
-  const { theme, toggleTheme, density, toggleDensity } = useDesignSystem();
+  const { theme, toggleTheme } = useDesignSystem();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -134,13 +138,7 @@ export function NavShell({
             onClick={toggleTheme}
             size="sm"
           />
-          <IconButton
-            icon={density === 'comfortable' ? 'density_medium' : 'density_small'}
-            label={`Switch to ${density === 'comfortable' ? 'compact' : 'comfortable'} density`}
-            onClick={toggleDensity}
-            size="sm"
-          />
-          <IconButton icon="notifications" label="Notifications" size="sm" />
+          {notificationsSlot}
           {user ? (
             <Link
               href="/profile"

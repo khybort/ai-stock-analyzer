@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { useAuthStore } from '@/application/stores/authStore';
 import { UserRole } from '@/domain/entities/User';
 import StockSearchAutocomplete from '@/presentation/components/common/StockSearchAutocomplete';
+import NotificationsPopover from '@/presentation/components/notifications/NotificationsPopover';
 
 interface MainLayoutProps {
   children: ReactNode;
@@ -63,6 +64,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
         />
       }
       liveStatus={{ label: 'Precision Core', sublabel: 'V4.2 Active' }}
+      notificationsSlot={user ? <NotificationsPopover /> : undefined}
       bottomActions={
         <Link href="/analysis/create" className="block">
           <Button variant="premium" size="md" fullWidth leadingIcon="auto_awesome">

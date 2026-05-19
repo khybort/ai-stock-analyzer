@@ -1,28 +1,42 @@
 /**
- * Profile Page - Modern Design with Portfolio Stats
+ * Profile — account overview, portfolio snapshot, change password.
+ * Migrated to the design system to match dashboard / wallet / portfolios.
  */
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
 import MainLayout from '@/presentation/layouts/MainLayout';
 import { useAuth } from '@/presentation/hooks/useAuth';
 import { useAuthStore } from '@/application/stores/authStore';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiClient } from '@/infrastructure/clients/ApiClient';
 import { AuthService } from '@/infrastructure/services/AuthService';
-import Button from '@/presentation/components/common/Button';
 import { notificationService } from '@/infrastructure/services/NotificationService';
-import { Skeleton } from '@/presentation/components/common/Skeleton';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  FormField,
+  Input,
+  MetricCard,
+  PageHeader,
+  Skeleton,
+  StatGrid,
+  Table,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@/design-system';
 
 const authService = new AuthService();
-const apiClient = new ApiClient(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000', authService);
-
-interface WalletData {
-  id: number;
-  balance: number;
-  totalDeposited: number;
-  totalWithdrawn: number;
-  createdAt: string;
-}
+const apiClient = new ApiClient(
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000',
+  authService,
+);
 
 interface PortfolioSummary {
   totalValue: number;
@@ -51,31 +65,20 @@ interface Position {
   unrealizedPnlPercent?: number;
 }
 
-// Transform snake_case to camelCase
-function transformWallet(data: any): WalletData {
-  return {
-    id: data.id,
-    balance: parseFloat(data.balance),
-    totalDeposited: parseFloat(data.total_deposited),
-    totalWithdrawn: parseFloat(data.total_withdrawn),
-    createdAt: data.created_at,
-  };
-}
-
 function transformPortfolio(data: any): PortfolioSummary {
   return {
-    totalValue: parseFloat(data.total_value),
-    cashBalance: parseFloat(data.cash_balance),
-    positionsValue: parseFloat(data.positions_value),
-    totalPnl: parseFloat(data.total_pnl),
-    totalPnlPercent: parseFloat(data.total_pnl_percent),
-    dailyPnl: parseFloat(data.daily_pnl),
-    dailyPnlPercent: parseFloat(data.daily_pnl_percent),
-    weeklyPnl: parseFloat(data.weekly_pnl),
-    weeklyPnlPercent: parseFloat(data.weekly_pnl_percent),
-    positionsCount: data.positions_count,
-    winningPositions: data.winning_positions,
-    losingPositions: data.losing_positions,
+    totalValue: parseFloat(data.total_value ?? '0'),
+    cashBalance: parseFloat(data.cash_balance ?? '0'),
+    positionsValue: parseFloat(data.positions_value ?? '0'),
+    totalPnl: parseFloat(data.total_pnl ?? '0'),
+    totalPnlPercent: parseFloat(data.total_pnl_percent ?? '0'),
+    dailyPnl: parseFloat(data.daily_pnl ?? '0'),
+    dailyPnlPercent: parseFloat(data.daily_pnl_percent ?? '0'),
+    weeklyPnl: parseFloat(data.weekly_pnl ?? '0'),
+    weeklyPnlPercent: parseFloat(data.weekly_pnl_percent ?? '0'),
+    positionsCount: Number(data.positions_count ?? 0),
+    winningPositions: Number(data.winning_positions ?? 0),
+    losingPositions: Number(data.losing_positions ?? 0),
   };
 }
 
@@ -86,11 +89,16 @@ function transformPosition(data: any): Position {
     stockName: data.stock_name,
     shares: parseFloat(data.shares),
     averageCost: parseFloat(data.average_cost),
-    currentPrice: data.current_price ? parseFloat(data.current_price) : undefined,
-    currentValue: data.current_value ? parseFloat(data.current_value) : undefined,
-    unrealizedPnl: data.unrealized_pnl ? parseFloat(data.unrealized_pnl) : undefined,
-    unrealizedPnlPercent: data.unrealized_pnl_percent ? parseFloat(data.unrealized_pnl_percent) : undefined,
+    currentPrice: data.current_price != null ? parseFloat(data.current_price) : undefined,
+    currentValue: data.current_value != null ? parseFloat(data.current_value) : undefined,
+    unrealizedPnl: data.unrealized_pnl != null ? parseFloat(data.unrealized_pnl) : undefined,
+    unrealizedPnlPercent:
+      data.unrealized_pnl_percent != null ? parseFloat(data.unrealized_pnl_percent) : undefined,
   };
+}
+
+function formatCurrency(n: number) {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 }
 
 export default function ProfilePage() {
@@ -98,324 +106,311 @@ export default function ProfilePage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, logout } = useAuthStore();
-  const [depositAmount, setDepositAmount] = useState('');
-  const [showDepositModal, setShowDepositModal] = useState(false);
 
-  // Fetch wallet
-  const { data: wallet, isLoading: walletLoading } = useQuery<WalletData>({
-    queryKey: ['wallet'],
-    queryFn: async () => {
-      const response = await apiClient.instance.get('/wallet');
-      return transformWallet(response.data);
-    },
-  });
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
-  // Fetch portfolio summary
-  const { data: portfolio, isLoading: portfolioLoading } = useQuery<PortfolioSummary>({
+  const portfolioQuery = useQuery<PortfolioSummary>({
     queryKey: ['portfolio', 'summary'],
     queryFn: async () => {
       const response = await apiClient.instance.get('/wallet/portfolio/summary');
       return transformPortfolio(response.data);
     },
+    refetchInterval: 30_000,
   });
 
-  // Fetch positions
-  const { data: positions, isLoading: positionsLoading } = useQuery<Position[]>({
+  const positionsQuery = useQuery<Position[]>({
     queryKey: ['positions'],
     queryFn: async () => {
       const response = await apiClient.instance.get('/wallet/positions');
       return response.data.map(transformPosition);
     },
+    refetchInterval: 15_000,
   });
 
-  // Deposit mutation
-  const depositMutation = useMutation({
-    mutationFn: async (amount: number) => {
-      const response = await apiClient.instance.post('/wallet/deposit', { amount });
-      return response.data;
+  const changePasswordMutation = useMutation({
+    mutationFn: async (body: { current_password: string; new_password: string }) => {
+      await apiClient.instance.post('/auth/change-password', body);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['wallet'] });
-      queryClient.invalidateQueries({ queryKey: ['portfolio'] });
-      notificationService.success('Deposit successful!');
-      setShowDepositModal(false);
-      setDepositAmount('');
+      notificationService.success('Password updated');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
     },
-    onError: (error: any) => {
-      notificationService.error(error.response?.data?.detail || 'Deposit failed');
+    onError: (err: any) => {
+      const detail = err?.response?.data?.detail;
+      notificationService.error(
+        typeof detail === 'string' ? detail : 'Could not change password',
+      );
     },
   });
 
-  const handleDeposit = () => {
-    const amount = parseFloat(depositAmount);
-    if (isNaN(amount) || amount <= 0) {
-      notificationService.error('Please enter a valid amount');
+  const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
+  const newPasswordValid = newPassword.length >= 8;
+  const canSubmitPassword =
+    currentPassword.length > 0 &&
+    newPasswordValid &&
+    passwordsMatch &&
+    !changePasswordMutation.isPending;
+
+  const handlePasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSubmitPassword) return;
+    if (currentPassword === newPassword) {
+      notificationService.error('New password must differ from current');
       return;
     }
-    depositMutation.mutate(amount);
+    changePasswordMutation.mutate({
+      current_password: currentPassword,
+      new_password: newPassword,
+    });
   };
 
   const handleLogout = async () => {
     await logout();
+    queryClient.clear();
     router.push('/login');
   };
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-    }).format(value);
-  };
-
-  const formatPercent = (value: number) => {
-    const sign = value >= 0 ? '+' : '';
-    return `${sign}${value.toFixed(2)}%`;
-  };
+  const portfolio = portfolioQuery.data;
+  const positions = positionsQuery.data ?? [];
 
   return (
     <MainLayout>
-      <div className="min-h-screen bg-gradient-to-b from-slate-900 via-slate-900 to-slate-800 py-8">
-        <div className="max-w-6xl mx-auto px-4">
-          {/* Profile Header */}
-          <div className="bg-gradient-to-r from-indigo-600 to-purple-600 rounded-2xl p-8 mb-8">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-6">
-                <div className="w-20 h-20 bg-white/20 rounded-full flex items-center justify-center text-4xl">
-                  👤
-                </div>
-                <div>
-                  <h1 className="text-3xl font-bold text-white">
-                    {user?.email?.split('@')[0] || 'User'}
-                  </h1>
-                  <p className="text-white/80">{user?.email}</p>
-                  <span className="inline-block mt-2 px-3 py-1 bg-white/20 rounded-full text-sm text-white">
-                    {user?.role === 'premium' ? '⭐ Premium' : '🆓 Free Plan'}
-                  </span>
-                </div>
-              </div>
-              <div className="flex gap-3">
-                <Button onClick={() => router.push('/settings')} variant="secondary">
-                  ⚙️ Settings
-                </Button>
-                <Button onClick={handleLogout} variant="secondary">
-                  Logout
-                </Button>
-              </div>
-            </div>
+      <PageHeader
+        eyebrow="Account"
+        title="Profile"
+        subtitle={user?.email ?? 'Manage your account, portfolio overview, and credentials.'}
+        actions={
+          <div className="flex items-center gap-sm">
+            <Badge tone={user?.role === 'admin' ? 'ai' : 'neutral'} filled>
+              {(user?.role ?? 'free').toUpperCase()}
+            </Badge>
+            <Link href="/settings">
+              <Button variant="outline" leadingIcon="settings">
+                Settings
+              </Button>
+            </Link>
+            <Button variant="ghost" leadingIcon="logout" onClick={handleLogout}>
+              Sign out
+            </Button>
           </div>
+        }
+      />
 
-          {/* Portfolio Overview */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-            {/* Total Value Card */}
-            <div className="bg-slate-800/50 rounded-xl p-6 border border-slate-700/50">
-              <p className="text-slate-400 text-sm mb-2">Total Portfolio Value</p>
-              {portfolioLoading ? (
-                <Skeleton className="h-10 w-40 bg-slate-700" />
-              ) : (
-                <>
-                  <p className="text-4xl font-bold text-white font-mono">
-                    {formatCurrency(portfolio?.totalValue || 0)}
-                  </p>
-                  <div className="flex items-center gap-4 mt-3">
-                    <span className={`text-sm font-semibold ${(portfolio?.totalPnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                      {formatCurrency(portfolio?.totalPnl || 0)}
-                    </span>
-                    <span className={`text-sm ${(portfolio?.totalPnlPercent || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                      ({formatPercent(portfolio?.totalPnlPercent || 0)})
-                    </span>
-                  </div>
-                </>
-              )}
-            </div>
+      <StatGrid columns={4} className="mt-md">
+        <MetricCard
+          label="Total Value"
+          value={portfolio ? formatCurrency(portfolio.totalValue) : '—'}
+          hint={
+            portfolio
+              ? `Cash ${formatCurrency(portfolio.cashBalance)} · Positions ${formatCurrency(portfolio.positionsValue)}`
+              : undefined
+          }
+        />
+        <MetricCard
+          label="Unrealized P/L"
+          value={portfolio ? formatCurrency(portfolio.totalPnl) : '—'}
+          accent={
+            portfolio?.totalPnl == null ? 'none' : portfolio.totalPnl >= 0 ? 'success' : 'danger'
+          }
+          deltaPct={portfolio?.totalPnlPercent}
+        />
+        <MetricCard
+          label="Today"
+          value={portfolio ? formatCurrency(portfolio.dailyPnl) : '—'}
+          accent={
+            portfolio?.dailyPnl == null ? 'none' : portfolio.dailyPnl >= 0 ? 'success' : 'danger'
+          }
+          deltaPct={portfolio?.dailyPnlPercent}
+        />
+        <MetricCard
+          label="Positions"
+          value={portfolio?.positionsCount ?? 0}
+          hint={
+            portfolio
+              ? `${portfolio.winningPositions}↑ · ${portfolio.losingPositions}↓`
+              : undefined
+          }
+        />
+      </StatGrid>
 
-            {/* Cash Balance */}
-            <div className="bg-slate-800/50 rounded-xl p-6 border border-slate-700/50">
-              <p className="text-slate-400 text-sm mb-2">Cash Balance</p>
-              {walletLoading ? (
-                <Skeleton className="h-10 w-40 bg-slate-700" />
-              ) : (
-                <>
-                  <p className="text-4xl font-bold text-white font-mono">
-                    {formatCurrency(wallet?.balance || 0)}
-                  </p>
-                  <Button
-                    onClick={() => setShowDepositModal(true)}
-                    variant="primary"
-                    size="sm"
-                    className="mt-3"
-                  >
-                    💵 Deposit Funds
-                  </Button>
-                </>
-              )}
-            </div>
-
-            {/* Daily P&L */}
-            <div className="bg-slate-800/50 rounded-xl p-6 border border-slate-700/50">
-              <p className="text-slate-400 text-sm mb-2">Today's P&L</p>
-              {portfolioLoading ? (
-                <Skeleton className="h-10 w-40 bg-slate-700" />
-              ) : (
-                <>
-                  <p className={`text-4xl font-bold font-mono ${(portfolio?.dailyPnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                    {formatCurrency(portfolio?.dailyPnl || 0)}
-                  </p>
-                  <p className={`text-sm mt-2 ${(portfolio?.dailyPnlPercent || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                    {formatPercent(portfolio?.dailyPnlPercent || 0)} today
-                  </p>
-                </>
-              )}
-            </div>
+      <div className="mt-md grid grid-cols-1 xl:grid-cols-3 gap-gutter">
+        <Card variant="glass" padded={false} className="p-md xl:col-span-2">
+          <div className="flex items-baseline justify-between mb-sm">
+            <h3 className="text-headline-sm text-on-surface">Open Positions</h3>
+            <Link href="/wallet" className="text-label-md text-primary hover:underline">
+              Manage in wallet →
+            </Link>
           </div>
-
-          {/* Stats Grid */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-            <div className="bg-slate-800/30 rounded-lg p-4 text-center">
-              <p className="text-2xl font-bold text-white">{portfolio?.positionsCount || 0}</p>
-              <p className="text-sm text-slate-400">Positions</p>
-            </div>
-            <div className="bg-slate-800/30 rounded-lg p-4 text-center">
-              <p className="text-2xl font-bold text-emerald-400">{portfolio?.winningPositions || 0}</p>
-              <p className="text-sm text-slate-400">Winning</p>
-            </div>
-            <div className="bg-slate-800/30 rounded-lg p-4 text-center">
-              <p className="text-2xl font-bold text-red-400">{portfolio?.losingPositions || 0}</p>
-              <p className="text-sm text-slate-400">Losing</p>
-            </div>
-            <div className="bg-slate-800/30 rounded-lg p-4 text-center">
-              <p className={`text-2xl font-bold ${(portfolio?.weeklyPnl || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                {formatPercent(portfolio?.weeklyPnlPercent || 0)}
-              </p>
-              <p className="text-sm text-slate-400">Weekly</p>
-            </div>
-          </div>
-
-          {/* Positions */}
-          <div className="bg-slate-800/50 rounded-xl border border-slate-700/50 overflow-hidden">
-            <div className="p-6 border-b border-slate-700/50">
-              <h2 className="text-xl font-semibold text-white flex items-center gap-2">
-                📊 Your Positions
-              </h2>
-            </div>
-            
-            {positionsLoading ? (
-              <div className="p-6 space-y-4">
-                {[1, 2, 3].map((i) => (
-                  <Skeleton key={i} className="h-16 w-full bg-slate-700" />
-                ))}
-              </div>
-            ) : positions && positions.length > 0 ? (
-              <div className="divide-y divide-slate-700/50">
-                {positions.map((position) => (
-                  <div
-                    key={position.id}
-                    className="p-4 hover:bg-slate-700/20 transition-colors cursor-pointer"
-                    onClick={() => router.push(`/stocks/${position.stockSymbol}`)}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-semibold text-white">{position.stockSymbol}</p>
-                        <p className="text-sm text-slate-400">{position.stockName}</p>
-                        <p className="text-xs text-slate-500">
-                          {position.shares} shares @ {formatCurrency(position.averageCost)}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="font-mono text-white">
-                          {position.currentValue ? formatCurrency(position.currentValue) : '—'}
-                        </p>
-                        {position.unrealizedPnl !== undefined && (
-                          <p className={`text-sm ${position.unrealizedPnl >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
-                            {formatCurrency(position.unrealizedPnl)} ({formatPercent(position.unrealizedPnlPercent || 0)})
-                          </p>
+          {positionsQuery.isLoading ? (
+            <Skeleton className="h-40 w-full" />
+          ) : positions.length > 0 ? (
+            <Table>
+              <THead>
+                <TR>
+                  <TH>Symbol</TH>
+                  <TH className="text-right">Shares</TH>
+                  <TH className="text-right">Avg Cost</TH>
+                  <TH className="text-right">Current</TH>
+                  <TH className="text-right">P/L</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {positions.map((p) => {
+                  const tone =
+                    (p.unrealizedPnl ?? 0) >= 0 ? 'text-price-up' : 'text-price-down';
+                  return (
+                    <TR
+                      key={p.id}
+                      className="cursor-pointer"
+                      onClick={() => router.push(`/stocks/${p.stockSymbol}`)}
+                    >
+                      <TD>
+                        <div className="text-primary font-semibold">{p.stockSymbol}</div>
+                        <div className="text-label-md text-on-surface-variant">
+                          {p.stockName}
+                        </div>
+                      </TD>
+                      <TD className="text-right num text-on-surface">
+                        {p.shares.toLocaleString()}
+                      </TD>
+                      <TD className="text-right num text-on-surface-variant">
+                        {formatCurrency(p.averageCost)}
+                      </TD>
+                      <TD className="text-right num text-on-surface">
+                        {p.currentPrice != null ? formatCurrency(p.currentPrice) : '—'}
+                      </TD>
+                      <TD className={`text-right num font-semibold ${tone}`}>
+                        {p.unrealizedPnl != null
+                          ? `${p.unrealizedPnl >= 0 ? '+' : ''}${formatCurrency(p.unrealizedPnl)}`
+                          : '—'}
+                        {p.unrealizedPnlPercent != null && (
+                          <div className={`text-label-md ${tone}`}>
+                            {p.unrealizedPnlPercent >= 0 ? '+' : ''}
+                            {p.unrealizedPnlPercent.toFixed(2)}%
+                          </div>
                         )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="p-12 text-center">
-                <div className="text-5xl mb-4">📈</div>
-                <p className="text-slate-400 mb-4">No positions yet</p>
-                <Button onClick={() => router.push('/stocks')} variant="primary">
-                  Start Trading
-                </Button>
-              </div>
-            )}
-          </div>
+                      </TD>
+                    </TR>
+                  );
+                })}
+              </TBody>
+            </Table>
+          ) : (
+            <EmptyState
+              icon="account_balance_wallet"
+              title="No open positions"
+              description="Buy a stock from the markets page to start tracking P/L here."
+              action={
+                <Link href="/stocks">
+                  <Button variant="primary" size="sm" leadingIcon="trending_up">
+                    Browse stocks
+                  </Button>
+                </Link>
+              }
+            />
+          )}
+        </Card>
 
-          {/* Quick Links */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-8">
-            <button
-              onClick={() => router.push('/wallet')}
-              className="bg-slate-800/50 hover:bg-slate-700/50 rounded-xl p-6 text-center transition-colors border border-slate-700/50"
+        <Card variant="glass" padded={false} className="p-md">
+          <h3 className="text-headline-sm text-on-surface mb-sm">Change password</h3>
+          <p className="text-body-sm text-on-surface-variant mb-md">
+            Use at least 8 characters. Sessions already in progress remain valid until they
+            expire — sign out manually on other devices if needed.
+          </p>
+          <form className="flex flex-col gap-sm" onSubmit={handlePasswordSubmit}>
+            <FormField label="Current password" htmlFor="current-password">
+              {() => (
+                <Input
+                  id="current-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
+              )}
+            </FormField>
+            <FormField
+              label="New password"
+              htmlFor="new-password"
+              hint="Minimum 8 characters"
+              error={
+                newPassword.length > 0 && !newPasswordValid
+                  ? 'Must be at least 8 characters'
+                  : undefined
+              }
             >
-              <span className="text-3xl">💰</span>
-              <p className="mt-2 text-white font-medium">Wallet</p>
-            </button>
-            <button
-              onClick={() => router.push('/signals')}
-              className="bg-slate-800/50 hover:bg-slate-700/50 rounded-xl p-6 text-center transition-colors border border-slate-700/50"
+              {() => (
+                <Input
+                  id="new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              )}
+            </FormField>
+            <FormField
+              label="Confirm new password"
+              htmlFor="confirm-password"
+              error={
+                confirmPassword.length > 0 && !passwordsMatch
+                  ? 'Passwords do not match'
+                  : undefined
+              }
             >
-              <span className="text-3xl">🚨</span>
-              <p className="mt-2 text-white font-medium">Signals</p>
-            </button>
-            <button
-              onClick={() => router.push('/famous-portfolios')}
-              className="bg-slate-800/50 hover:bg-slate-700/50 rounded-xl p-6 text-center transition-colors border border-slate-700/50"
+              {() => (
+                <Input
+                  id="confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              )}
+            </FormField>
+            <Button
+              type="submit"
+              variant="primary"
+              fullWidth
+              disabled={!canSubmitPassword}
+              loading={changePasswordMutation.isPending}
+              leadingIcon="lock_reset"
             >
-              <span className="text-3xl">👑</span>
-              <p className="mt-2 text-white font-medium">Famous Portfolios</p>
-            </button>
-            <button
-              onClick={() => router.push('/analysis')}
-              className="bg-slate-800/50 hover:bg-slate-700/50 rounded-xl p-6 text-center transition-colors border border-slate-700/50"
-            >
-              <span className="text-3xl">🤖</span>
-              <p className="mt-2 text-white font-medium">AI Analysis</p>
-            </button>
-          </div>
-        </div>
+              Update password
+            </Button>
+          </form>
+        </Card>
       </div>
 
-      {/* Deposit Modal */}
-      {showDepositModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-slate-800 rounded-2xl p-8 max-w-md w-full mx-4 border border-slate-700">
-            <h2 className="text-2xl font-bold text-white mb-6">Deposit Virtual Funds</h2>
-            <div className="mb-6">
-              <label className="block text-sm text-slate-400 mb-2">Amount (USD)</label>
-              <input
-                type="number"
-                value={depositAmount}
-                onChange={(e) => setDepositAmount(e.target.value)}
-                placeholder="10000"
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-white text-xl font-mono focus:outline-none focus:border-indigo-500"
-              />
-              <p className="text-xs text-slate-500 mt-2">This is virtual money for paper trading</p>
-            </div>
-            <div className="flex gap-3">
-              <Button
-                onClick={handleDeposit}
-                variant="primary"
-                className="flex-1"
-                disabled={depositMutation.isPending}
-              >
-                {depositMutation.isPending ? 'Processing...' : 'Deposit'}
-              </Button>
-              <Button
-                onClick={() => setShowDepositModal(false)}
-                variant="secondary"
-                className="flex-1"
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
+      <Card variant="glass" padded={false} className="p-md mt-md">
+        <h3 className="text-headline-sm text-on-surface mb-sm">Quick links</h3>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-sm">
+          <Link href="/wallet">
+            <Button variant="secondary" fullWidth leadingIcon="account_balance_wallet">
+              Wallet
+            </Button>
+          </Link>
+          <Link href="/signals">
+            <Button variant="secondary" fullWidth leadingIcon="auto_awesome">
+              Signals
+            </Button>
+          </Link>
+          <Link href="/famous-portfolios">
+            <Button variant="secondary" fullWidth leadingIcon="pie_chart">
+              Portfolios
+            </Button>
+          </Link>
+          <Link href="/analysis/create">
+            <Button variant="secondary" fullWidth leadingIcon="psychology">
+              New analysis
+            </Button>
+          </Link>
         </div>
-      )}
+      </Card>
     </MainLayout>
   );
 }
-

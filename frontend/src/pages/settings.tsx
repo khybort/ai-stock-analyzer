@@ -1,338 +1,448 @@
 /**
- * Settings Page
- * Clean Architecture - Presentation Layer
- * API Keys Management
+ * Settings — LLM API keys + future preferences.
+ * Design-system migration; mirrors dashboard / wallet / portfolios.
  */
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
 import MainLayout from '@/presentation/layouts/MainLayout';
 import { useAuth } from '@/presentation/hooks/useAuth';
-import { UserAPIKey, LLMProvider } from '@/domain/entities/ApiKey';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { LLMProvider, UserAPIKey } from '@/domain/entities/ApiKey';
 import { ApiClient } from '@/infrastructure/clients/ApiClient';
 import { AuthService } from '@/infrastructure/services/AuthService';
-import Button from '@/presentation/components/common/Button';
-import Input from '@/presentation/components/common/Input';
 import { notificationService } from '@/infrastructure/services/NotificationService';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  FormField,
+  Input,
+  PageHeader,
+  Select,
+  Skeleton,
+  Table,
+  Tabs,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@/design-system';
 
 const authService = new AuthService();
-const apiClient = new ApiClient(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000', authService);
+const apiClient = new ApiClient(
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000',
+  authService,
+);
+
+// Provider models — kept in sync with backend defaults. Gemini is fetched
+// dynamically once the user supplies an API key (provider lists evolve
+// faster on Google's side, so server-side lookup is the source of truth).
+const MODEL_OPTIONS: Record<LLMProvider, { value: string; label: string }[]> = {
+  [LLMProvider.ANTHROPIC]: [
+    { value: 'claude-opus-4-7', label: 'Claude Opus 4.7 (highest quality)' },
+    { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 (system default)' },
+    { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5 (fastest)' },
+    { value: 'claude-3-7-sonnet-20250219', label: 'Claude Sonnet 3.7 (legacy)' },
+  ],
+  [LLMProvider.OPENAI]: [
+    { value: 'gpt-4o', label: 'GPT-4o' },
+    { value: 'gpt-4o-mini', label: 'GPT-4o mini' },
+    { value: 'o1', label: 'o1' },
+    { value: 'o1-mini', label: 'o1 mini' },
+    { value: 'gpt-4-turbo', label: 'GPT-4 Turbo' },
+  ],
+  [LLMProvider.GEMINI]: [
+    { value: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+    { value: 'gemini-1.5-flash', label: 'Gemini 1.5 Flash' },
+    { value: 'gemini-1.5-pro', label: 'Gemini 1.5 Pro' },
+  ],
+};
+
+const PROVIDER_LABELS: Record<LLMProvider, string> = {
+  [LLMProvider.ANTHROPIC]: 'Anthropic',
+  [LLMProvider.OPENAI]: 'OpenAI',
+  [LLMProvider.GEMINI]: 'Google Gemini',
+};
+
+interface ApiKeyFormState {
+  provider: LLMProvider;
+  apiKey: string;
+  modelName: string;
+}
+
+const DEFAULT_FORM: ApiKeyFormState = {
+  provider: LLMProvider.ANTHROPIC,
+  apiKey: '',
+  modelName: 'claude-sonnet-4-6',
+};
 
 export default function SettingsPage() {
   useAuth('/login');
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<'api-keys' | 'profile'>('api-keys');
-  const [editingKey, setEditingKey] = useState<UserAPIKey | null>(null);
-  const [showKeyForm, setShowKeyForm] = useState(false);
-  const [formProvider, setFormProvider] = useState<LLMProvider>(LLMProvider.ANTHROPIC);
-  const [formApiKey, setFormApiKey] = useState('');
-  const [formModelName, setFormModelName] = useState('');
 
-  const { data: apiKeys, isLoading } = useQuery<UserAPIKey[]>({
+  const [activeTab, setActiveTab] = useState<'api-keys' | 'preferences'>('api-keys');
+  const [editingKey, setEditingKey] = useState<UserAPIKey | null>(null);
+  const [form, setForm] = useState<ApiKeyFormState>(DEFAULT_FORM);
+  const [showForm, setShowForm] = useState(false);
+
+  const apiKeysQuery = useQuery<UserAPIKey[]>({
     queryKey: ['api-keys'],
     queryFn: async () => {
       const response = await apiClient.instance.get('/api-keys');
-      // Transform snake_case to camelCase
-      return response.data.map((key: any) => ({
-        id: key.id,
-        userId: key.user_id,
-        provider: key.provider,
-        modelName: key.model_name || '',
-        isActive: key.is_active !== undefined ? key.is_active : true, // Default to true if not provided
-        createdAt: key.created_at || new Date().toISOString(),
-        updatedAt: key.updated_at || new Date().toISOString(),
+      return response.data.map((k: any) => ({
+        id: k.id,
+        userId: k.user_id,
+        provider: k.provider as LLMProvider,
+        modelName: k.model_name ?? '',
+        isActive: k.is_active ?? true,
+        createdAt: k.created_at ?? new Date().toISOString(),
+        updatedAt: k.updated_at ?? new Date().toISOString(),
       }));
     },
   });
 
-  const createKeyMutation = useMutation({
-    mutationFn: (data: any) => apiClient.instance.post('/api-keys', data),
+  // Dynamically fetch Gemini models once the user picks Gemini AND we have an
+  // existing Gemini key — falls back silently if the endpoint errors.
+  const hasGeminiKey = (apiKeysQuery.data ?? []).some(
+    (k) => k.provider === LLMProvider.GEMINI && k.isActive,
+  );
+  const geminiModelsQuery = useQuery<{ name: string; display_name: string }[]>({
+    queryKey: ['api-keys', 'gemini-models'],
+    enabled: form.provider === LLMProvider.GEMINI && hasGeminiKey,
+    queryFn: async () => {
+      const response = await apiClient.instance.get('/api-keys/gemini/models');
+      return response.data ?? [];
+    },
+    retry: false,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (data: { provider: LLMProvider; api_key: string; model_name?: string }) =>
+      apiClient.instance.post('/api-keys', data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['api-keys'] });
-      notificationService.success('API key added successfully!');
-      setShowKeyForm(false);
-      resetForm();
+      notificationService.success('API key saved');
+      setShowForm(false);
+      setForm(DEFAULT_FORM);
     },
-    onError: (error: any) => {
-      notificationService.error(error.response?.data?.detail || 'Failed to add API key');
+    onError: (err: any) => {
+      notificationService.error(err?.response?.data?.detail ?? 'Failed to save API key');
     },
   });
 
-  const updateKeyMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: any }) =>
-      apiClient.instance.put(`/api-keys/${id}`, data),
+  const updateMutation = useMutation({
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: number;
+      data: { api_key?: string; is_active?: boolean; model_name?: string };
+    }) => apiClient.instance.put(`/api-keys/${id}`, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['api-keys'] });
-      notificationService.success('API key updated successfully!');
+      notificationService.success('API key updated');
       setEditingKey(null);
-      resetForm();
+      setShowForm(false);
+      setForm(DEFAULT_FORM);
     },
-    onError: (error: any) => {
-      notificationService.error(error.response?.data?.detail || 'Failed to update API key');
+    onError: (err: any) => {
+      notificationService.error(err?.response?.data?.detail ?? 'Failed to update API key');
     },
   });
 
-  const deleteKeyMutation = useMutation({
+  const deleteMutation = useMutation({
     mutationFn: (id: number) => apiClient.instance.delete(`/api-keys/${id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['api-keys'] });
-      notificationService.success('API key deleted successfully!');
+      notificationService.success('API key removed');
     },
-    onError: (error: any) => {
-      notificationService.error(error.response?.data?.detail || 'Failed to delete API key');
+    onError: (err: any) => {
+      notificationService.error(err?.response?.data?.detail ?? 'Failed to remove API key');
     },
   });
 
-  const resetForm = () => {
-    setFormProvider(LLMProvider.ANTHROPIC);
-    setFormApiKey('');
-    setFormModelName('');
-  };
+  // Whenever provider changes, default the model to the first option.
+  useEffect(() => {
+    if (editingKey) return;
+    const defaults = MODEL_OPTIONS[form.provider];
+    if (defaults.length > 0) {
+      setForm((f) => ({ ...f, modelName: defaults[0].value }));
+    }
+  }, [form.provider, editingKey]);
+
+  const modelOptions = useMemo(() => {
+    if (form.provider === LLMProvider.GEMINI && (geminiModelsQuery.data?.length ?? 0) > 0) {
+      return geminiModelsQuery.data!.map((m) => ({
+        value: m.name,
+        label: m.display_name || m.name,
+      }));
+    }
+    return MODEL_OPTIONS[form.provider];
+  }, [form.provider, geminiModelsQuery.data]);
 
   const handleEdit = (key: UserAPIKey) => {
     setEditingKey(key);
-    setFormProvider(key.provider);
-    setFormModelName(key.modelName);
-    setFormApiKey(''); // Don't show existing key for security
-    setShowKeyForm(true);
+    setForm({
+      provider: key.provider,
+      apiKey: '',
+      modelName: key.modelName,
+    });
+    setShowForm(true);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-
     if (editingKey) {
-      updateKeyMutation.mutate({
+      updateMutation.mutate({
         id: editingKey.id,
         data: {
-          api_key: formApiKey || undefined,
-          model_name: formModelName || undefined,
+          api_key: form.apiKey || undefined,
+          model_name: form.modelName || undefined,
         },
       });
     } else {
-      createKeyMutation.mutate({
-        provider: formProvider,
-        api_key: formApiKey,
-        model_name: formModelName,
+      if (!form.apiKey) {
+        notificationService.error('API key is required');
+        return;
+      }
+      createMutation.mutate({
+        provider: form.provider,
+        api_key: form.apiKey,
+        model_name: form.modelName || undefined,
       });
     }
   };
 
-  const getProviderModels = (provider: LLMProvider): string[] => {
-    switch (provider) {
-      case LLMProvider.ANTHROPIC:
-        return ['claude-sonnet-4-6', 'claude-opus-4-7', 'claude-haiku-4-5-20251001'];
-      case LLMProvider.OPENAI:
-        return ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo'];
-      case LLMProvider.GEMINI:
-        return ['gemini-1.5-flash', 'gemini-1.5-pro'];
-      default:
-        return [];
-    }
+  const handleCancel = () => {
+    setShowForm(false);
+    setEditingKey(null);
+    setForm(DEFAULT_FORM);
   };
+
+  const handleToggleActive = (key: UserAPIKey) => {
+    updateMutation.mutate({
+      id: key.id,
+      data: { is_active: !key.isActive },
+    });
+  };
+
+  const apiKeys = apiKeysQuery.data ?? [];
 
   return (
     <MainLayout>
-      <div className="px-4 py-6 sm:px-0 max-w-4xl mx-auto">
-        <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-900">Settings</h1>
-          <p className="mt-1 text-sm text-gray-500">Manage your account settings and API keys</p>
-        </div>
+      <PageHeader
+        eyebrow="Account"
+        title="Settings"
+        subtitle="Bring your own LLM keys and tune analysis preferences."
+      />
 
-        {/* Tabs */}
-        <div className="border-b border-gray-200 mb-6">
-          <nav className="-mb-px flex space-x-8">
-            <button
-              onClick={() => setActiveTab('api-keys')}
-              className={`py-4 px-1 border-b-2 font-medium text-sm ${
-                activeTab === 'api-keys'
-                  ? 'border-primary-500 text-primary-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              }`}
+      <div className="mt-md">
+        <Tabs
+          variant="underline"
+          active={activeTab}
+          onChange={(id) => setActiveTab(id as typeof activeTab)}
+          tabs={[
+            { id: 'api-keys', label: 'LLM API Keys' },
+            { id: 'preferences', label: 'Preferences' },
+          ]}
+        />
+      </div>
+
+      {activeTab === 'api-keys' && (
+        <Card variant="glass" padded={false} className="p-md mt-md flex flex-col gap-md">
+          <header className="flex items-baseline justify-between">
+            <div>
+              <h3 className="text-headline-sm text-on-surface">Your LLM API keys</h3>
+              <p className="text-body-sm text-on-surface-variant">
+                Keys are stored encrypted. They override the system Anthropic fallback when
+                you run an analysis.
+              </p>
+            </div>
+            {!showForm && (
+              <Button
+                variant="primary"
+                leadingIcon="add"
+                onClick={() => {
+                  setEditingKey(null);
+                  setForm(DEFAULT_FORM);
+                  setShowForm(true);
+                }}
+              >
+                Add key
+              </Button>
+            )}
+          </header>
+
+          {showForm && (
+            <form
+              onSubmit={handleSubmit}
+              className="rounded-xl border border-outline-variant p-md flex flex-col gap-sm bg-surface-container-low"
             >
-              API Keys
-            </button>
-            <button
-              onClick={() => setActiveTab('profile')}
-              className={`py-4 px-1 border-b-2 font-medium text-sm ${
-                activeTab === 'profile'
-                  ? 'border-primary-500 text-primary-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              }`}
-            >
-              Profile
-            </button>
-          </nav>
-        </div>
+              <p className="text-headline-sm text-on-surface">
+                {editingKey ? `Edit ${PROVIDER_LABELS[editingKey.provider]} key` : 'Add new key'}
+              </p>
 
-        {/* API Keys Tab */}
-        {activeTab === 'api-keys' && (
-          <div className="space-y-6">
-            <div className="bg-white shadow rounded-lg p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-semibold text-gray-900">LLM API Keys</h2>
-                <Button
-                  onClick={() => {
-                    setEditingKey(null);
-                    resetForm();
-                    setShowKeyForm(true);
-                  }}
-                  variant="primary"
-                  size="sm"
-                >
-                  Add API Key
-                </Button>
-              </div>
-
-              {/* API Key Form */}
-              {showKeyForm && (
-                <form onSubmit={handleSubmit} className="bg-gray-50 rounded-lg p-4 mb-6 space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Provider</label>
-                    <select
-                      value={formProvider}
-                      onChange={(e) => {
-                        setFormProvider(e.target.value as LLMProvider);
-                        setFormModelName('');
-                      }}
-                      disabled={!!editingKey}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500"
+              {!editingKey && (
+                <FormField label="Provider" htmlFor="provider">
+                  {() => (
+                    <Select
+                      id="provider"
+                      value={form.provider}
+                      onChange={(e) =>
+                        setForm({ ...form, provider: e.target.value as LLMProvider })
+                      }
                     >
-                      <option value={LLMProvider.ANTHROPIC}>Anthropic (Claude)</option>
-                      <option value={LLMProvider.OPENAI}>OpenAI</option>
-                      <option value={LLMProvider.GEMINI}>Google Gemini</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      API Key {editingKey && '(leave empty to keep current)'}
-                    </label>
-                    <Input
-                      type="password"
-                      placeholder="Enter API key"
-                      value={formApiKey}
-                      onChange={(e) => setFormApiKey(e.target.value)}
-                      required={!editingKey}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Model Name</label>
-                    <select
-                      value={formModelName}
-                      onChange={(e) => setFormModelName(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500"
-                    >
-                      <option value="">Select model...</option>
-                      {getProviderModels(formProvider).map((model) => (
-                        <option key={model} value={model}>
-                          {model}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex justify-end space-x-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => {
-                        setShowKeyForm(false);
-                        setEditingKey(null);
-                        resetForm();
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="submit"
-                      isLoading={createKeyMutation.isPending || updateKeyMutation.isPending}
-                    >
-                      {editingKey ? 'Update' : 'Add'} API Key
-                    </Button>
-                  </div>
-                </form>
+                      <option value={LLMProvider.ANTHROPIC}>{PROVIDER_LABELS.anthropic}</option>
+                      <option value={LLMProvider.OPENAI}>{PROVIDER_LABELS.openai}</option>
+                      <option value={LLMProvider.GEMINI}>{PROVIDER_LABELS.gemini}</option>
+                    </Select>
+                  )}
+                </FormField>
               )}
 
-              {/* API Keys List */}
-              {isLoading ? (
-                <div className="text-center py-8">
-                  <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
-                </div>
-              ) : apiKeys && apiKeys.length > 0 ? (
-                <div className="space-y-4">
-                  {apiKeys.map((key) => (
-                    <div
-                      key={key.id}
-                      className="border border-gray-200 rounded-lg p-4 flex items-center justify-between"
-                    >
-                      <div className="flex-1">
-                        <div className="flex items-center space-x-3">
-                          <h3 className="text-lg font-semibold text-gray-900 capitalize">{key.provider}</h3>
-                          <span
-                            className={`px-2 py-1 text-xs font-semibold rounded ${
-                              key.isActive
-                                ? 'bg-success-100 text-success-800'
-                                : 'bg-gray-100 text-gray-800'
-                            }`}
-                          >
-                            {key.isActive ? 'Active' : 'Inactive'}
-                          </span>
-                        </div>
-                        <p className="text-sm text-gray-500 mt-1">Model: {key.modelName}</p>
-                        <p className="text-xs text-gray-400 mt-1">
-                          Created: {new Date(key.createdAt).toLocaleDateString()}
-                        </p>
-                      </div>
-                      <div className="flex space-x-2">
+              <FormField
+                label={editingKey ? 'New API key (leave blank to keep current)' : 'API key'}
+                htmlFor="api-key"
+                hint="We never display this back to you after save — store a copy elsewhere if needed."
+              >
+                {() => (
+                  <Input
+                    id="api-key"
+                    type="password"
+                    autoComplete="off"
+                    value={form.apiKey}
+                    onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
+                    placeholder={editingKey ? '••••••••' : 'sk-...'}
+                  />
+                )}
+              </FormField>
+
+              <FormField label="Model" htmlFor="model-name">
+                {() => (
+                  <Select
+                    id="model-name"
+                    value={form.modelName}
+                    onChange={(e) => setForm({ ...form, modelName: e.target.value })}
+                  >
+                    {modelOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </FormField>
+
+              <div className="flex justify-end gap-sm mt-sm">
+                <Button type="button" variant="ghost" onClick={handleCancel}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  leadingIcon={editingKey ? 'save' : 'add'}
+                  loading={createMutation.isPending || updateMutation.isPending}
+                >
+                  {editingKey ? 'Save changes' : 'Add key'}
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {apiKeysQuery.isLoading ? (
+            <Skeleton className="h-32 w-full" />
+          ) : apiKeys.length > 0 ? (
+            <Table>
+              <THead>
+                <TR>
+                  <TH>Provider</TH>
+                  <TH>Model</TH>
+                  <TH>Status</TH>
+                  <TH className="text-right">Actions</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {apiKeys.map((key) => (
+                  <TR key={key.id}>
+                    <TD className="text-on-surface font-semibold">
+                      {PROVIDER_LABELS[key.provider]}
+                    </TD>
+                    <TD className="text-on-surface-variant font-mono text-body-sm">
+                      {key.modelName || '—'}
+                    </TD>
+                    <TD>
+                      <Badge tone={key.isActive ? 'success' : 'neutral'} filled>
+                        {key.isActive ? 'Active' : 'Inactive'}
+                      </Badge>
+                    </TD>
+                    <TD className="text-right">
+                      <div className="inline-flex gap-1">
                         <Button
-                          onClick={() => handleEdit(key)}
-                          variant="secondary"
+                          variant="ghost"
                           size="sm"
+                          onClick={() => handleToggleActive(key)}
+                          loading={updateMutation.isPending && updateMutation.variables?.id === key.id}
+                        >
+                          {key.isActive ? 'Disable' : 'Enable'}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          leadingIcon="edit"
+                          onClick={() => handleEdit(key)}
                         >
                           Edit
                         </Button>
                         <Button
+                          variant="ghost"
+                          size="sm"
+                          leadingIcon="delete"
                           onClick={() => {
-                            if (confirm('Are you sure you want to delete this API key?')) {
-                              deleteKeyMutation.mutate(key.id);
+                            if (confirm(`Remove ${PROVIDER_LABELS[key.provider]} key?`)) {
+                              deleteMutation.mutate(key.id);
                             }
                           }}
-                          variant="danger"
-                          size="sm"
+                          loading={deleteMutation.isPending && deleteMutation.variables === key.id}
                         >
                           Delete
                         </Button>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-8 text-gray-500">
-                  <p>No API keys configured. Add one to use custom LLM providers.</p>
-                </div>
-              )}
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          ) : (
+            <EmptyState
+              icon="vpn_key"
+              title="No API keys yet"
+              description="The system runs on its default Anthropic key. Add your own to override per request."
+            />
+          )}
 
-              {/* System Default Info */}
-              <div className="mt-6 bg-primary-50 border border-primary-200 rounded-lg p-4">
-                <h3 className="text-sm font-semibold text-primary-900 mb-2">System Default: Anthropic Claude</h3>
-                <p className="text-sm text-primary-700">
-                  If no API key is configured for your account, analyses fall back to the
-                  system Anthropic key (Claude Sonnet 4.6). Add your own key above to override.
-                </p>
-              </div>
-            </div>
+          <div className="bg-surface-container-low border border-outline-variant rounded-xl p-md">
+            <p className="text-label-md text-on-surface-variant uppercase tracking-wider mb-1">
+              System default
+            </p>
+            <p className="text-body-sm text-on-surface">
+              Anthropic <span className="font-mono">claude-sonnet-4-6</span> — used when you
+              have no active key for the requested provider.
+            </p>
           </div>
-        )}
+        </Card>
+      )}
 
-        {/* Profile Tab */}
-        {activeTab === 'profile' && (
-          <div className="bg-white shadow rounded-lg p-6">
-            <h2 className="text-xl font-semibold text-gray-900 mb-4">Profile Settings</h2>
-            <p className="text-gray-500">Profile settings coming soon...</p>
-          </div>
-        )}
-      </div>
+      {activeTab === 'preferences' && (
+        <Card variant="glass" padded={false} className="p-md mt-md">
+          <EmptyState
+            icon="tune"
+            title="Preferences"
+            description="Coming soon — theme, notification cadence, and analysis defaults."
+          />
+        </Card>
+      )}
     </MainLayout>
   );
 }
-
