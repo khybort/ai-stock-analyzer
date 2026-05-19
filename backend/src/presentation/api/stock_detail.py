@@ -8,7 +8,7 @@ from src.infrastructure.database.base import get_db, AsyncSessionLocal
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
-from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.infrastructure.cache.redis_cache import cache
 from src.infrastructure.services.real_time_stock_service import real_time_stock_service
 from src.application.dtos.stock_detail import StockDetailResponse, StockSearchDetailRequest, AutomationStatus
@@ -49,7 +49,7 @@ async def get_stock_detail(
     stock_repo = StockRepository(db)
     analysis_repo = AnalysisRepository(db)
     recommendation_repo = RecommendationRepository(db)
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     
     # Get or create stock
     from src.domain.value_objects.symbol import Symbol
@@ -214,6 +214,21 @@ async def get_stock_detail(
             # Don't fail the request if automation fails
             import logging
             logging.getLogger(__name__).warning(f"Auto-analyze trigger failed: {e}")
+
+    # USER-FOCUSED AUTOMATION: Refresh news in the background if we have none
+    # in the last hour. Debounce window prevents thrashing on rapid reloads.
+    try:
+        from src.infrastructure.database.repositories.news_repository import NewsRepository
+        from src.infrastructure.scheduler.tasks import fetch_news_for_symbol
+        news_repo = NewsRepository(db)
+        recent_news = await news_repo.get_for_stock_ids(
+            [stock.id], limit=1, since=datetime.utcnow() - timedelta(hours=1)
+        )
+        if not recent_news:
+            fetch_news_for_symbol.delay(stock.symbol, include_brave=True)
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"News fetch trigger failed: {e}")
     
     # Build response
     response = StockDetailResponse(
@@ -283,13 +298,13 @@ async def stock_detail_stream(
             from src.infrastructure.database.repositories.stock_repository import StockRepository
             from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
             from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
-            from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+            from src.infrastructure.external.stock_data_factory import get_stock_data_client
             from src.domain.value_objects.symbol import Symbol
             
             stock_repo = StockRepository(session)
             analysis_repo = AnalysisRepository(session)
             recommendation_repo = RecommendationRepository(session)
-            yahoo_client = YahooFinanceClient()
+            yahoo_client = get_stock_data_client()
             
             # Get stock
             symbol_obj = Symbol(symbol)
@@ -359,8 +374,8 @@ async def stock_detail_stream(
                 except asyncio.TimeoutError:
                     # Send periodic price update
                     async with AsyncSessionLocal() as session:
-                        from src.infrastructure.external.yahoo_finance import YahooFinanceClient
-                        yahoo_client = YahooFinanceClient()
+                        from src.infrastructure.external.stock_data_factory import get_stock_data_client
+                        yahoo_client = get_stock_data_client()
                         price_data = await yahoo_client.get_current_price(symbol)
                         
                         if price_data:

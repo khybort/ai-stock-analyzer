@@ -12,6 +12,8 @@ class WidgetType(str, Enum):
     PORTFOLIO_SUMMARY = "portfolio_summary"
     MARKET_TRENDS = "market_trends"
     CUSTOM_CHART = "custom_chart"
+    NEWS_FEED = "news_feed"
+    NEWS_PULSE = "news_pulse"
 
 
 class Widget:

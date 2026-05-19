@@ -1,12 +1,15 @@
 """Widget data aggregation service"""
 from typing import Dict, Any, Optional
-from datetime import datetime
+from datetime import datetime, timedelta
 from src.domain.entities.widget import Widget, WidgetType
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
 from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
-from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+from src.infrastructure.database.repositories.news_repository import NewsRepository
+from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.infrastructure.cache.redis_cache import cache
+from src.domain.value_objects.symbol import Symbol
 import logging
 
 logger = logging.getLogger(__name__)
@@ -14,22 +17,26 @@ logger = logging.getLogger(__name__)
 
 class WidgetDataService:
     """Service for aggregating widget data"""
-    
+
     def __init__(
         self,
         stock_repository: StockRepository,
         analysis_repository: AnalysisRepository,
         recommendation_repository: RecommendationRepository,
+        news_repository: Optional[NewsRepository] = None,
+        watchlist_repository: Optional[WatchlistRepository] = None,
     ):
         self._stock_repository = stock_repository
         self._analysis_repository = analysis_repository
         self._recommendation_repository = recommendation_repository
-        self._yahoo_client = YahooFinanceClient()
-    
+        self._news_repository = news_repository
+        self._watchlist_repository = watchlist_repository
+        self._yahoo_client = get_stock_data_client()
+
     async def get_widget_data(self, widget: Widget) -> Dict[str, Any]:
         """Get data for a widget"""
         widget_type = widget.widget_type
-        
+
         if widget_type == WidgetType.STOCK_PRICE:
             return await self._get_stock_price_data(widget)
         elif widget_type == WidgetType.ANALYSIS_SUMMARY:
@@ -42,6 +49,10 @@ class WidgetDataService:
             return await self._get_market_trends_data(widget)
         elif widget_type == WidgetType.CUSTOM_CHART:
             return await self._get_custom_chart_data(widget)
+        elif widget_type == WidgetType.NEWS_FEED:
+            return await self._get_news_feed_data(widget)
+        elif widget_type == WidgetType.NEWS_PULSE:
+            return await self._get_news_pulse_data(widget)
         else:
             return {"error": "Unknown widget type"}
     
@@ -175,6 +186,77 @@ class WidgetDataService:
             "total": len(recommendations),
         }
     
+    async def _get_news_feed_data(self, widget: Widget) -> Dict[str, Any]:
+        """Latest news for a single stock symbol configured on the widget."""
+        if self._news_repository is None:
+            return {"error": "News repository not available"}
+        symbol = widget.get_stock_symbol()
+        if not symbol:
+            return {"error": "No stock_symbol configured"}
+
+        cache_key = f"widget:{widget.id}:news_feed:{symbol}"
+        cached = await cache.get(cache_key)
+        if cached:
+            return cached
+
+        stock = await self._stock_repository.get_by_symbol(Symbol(symbol))
+        if not stock or stock.id is None:
+            return {"symbol": symbol, "articles": []}
+
+        limit = int(widget.config.get("limit", 5))
+        articles = await self._news_repository.get_by_stock_id(stock.id, limit=limit)
+        result = {
+            "symbol": symbol,
+            "articles": [a.to_dict() for a in articles],
+            "count": len(articles),
+        }
+        await cache.set(cache_key, result, ttl=300)  # 5 minutes
+        return result
+
+    async def _get_news_pulse_data(self, widget: Widget) -> Dict[str, Any]:
+        """Aggregate sentiment across the user's watched stocks."""
+        if self._news_repository is None or self._watchlist_repository is None:
+            return {"error": "News pulse requires news + watchlist repositories"}
+
+        cache_key = f"widget:{widget.id}:news_pulse:{widget.user_id}"
+        cached = await cache.get(cache_key)
+        if cached:
+            return cached
+
+        entries = await self._watchlist_repository.get_by_user_id(widget.user_id, limit=200)
+        stock_ids = [e.stock_id for e in entries]
+        since = datetime.utcnow() - timedelta(hours=24)
+
+        counts = await self._news_repository.count_by_sentiment(stock_ids, since=since)
+        total = sum(counts.values())
+
+        if total == 0:
+            sentiment = "neutral"
+            score = 0.0
+        else:
+            score = (counts["positive"] - counts["negative"]) / total
+            if score > 0.1:
+                sentiment = "bullish"
+            elif score < -0.1:
+                sentiment = "bearish"
+            else:
+                sentiment = "neutral"
+
+        recent_articles = await self._news_repository.get_for_stock_ids(
+            stock_ids, limit=int(widget.config.get("preview_limit", 5)), since=since,
+        )
+
+        result = {
+            "sentiment": sentiment,
+            "score": round(score, 3),
+            "counts": counts,
+            "total": total,
+            "window_hours": 24,
+            "recent_articles": [a.to_dict() for a in recent_articles],
+        }
+        await cache.set(cache_key, result, ttl=600)  # 10 minutes
+        return result
+
     async def _get_custom_chart_data(self, widget: Widget) -> Dict[str, Any]:
         """Get custom chart data"""
         chart_type = widget.config.get("chart_type", "line")

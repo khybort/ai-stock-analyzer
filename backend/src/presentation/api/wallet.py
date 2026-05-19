@@ -20,7 +20,7 @@ from src.infrastructure.database.models.stock import StockModel
 from src.infrastructure.database.models.user import UserModel
 from src.domain.entities.wallet import TransactionType, TransactionStatus
 from src.domain.entities.user import UserRole
-from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from sqlalchemy import select, func, and_
 
 router = APIRouter(prefix="/wallet", tags=["Wallet & Trading"])
@@ -264,7 +264,7 @@ async def buy_stock(
     wallet = await get_or_create_wallet(db, user_id)
     
     # Get current stock price
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     price_data = await yahoo_client.get_current_price(request.stock_symbol)
     
     if not price_data:
@@ -392,7 +392,7 @@ async def sell_stock(
         )
     
     # Get current price
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     price_data = await yahoo_client.get_current_price(request.stock_symbol)
     
     if not price_data:
@@ -456,7 +456,7 @@ async def get_positions(
     )
     positions = result.scalars().all()
     
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     responses = []
     
     for pos in positions:
@@ -543,7 +543,7 @@ async def get_portfolio_summary(
     )
     positions = result.scalars().all()
     
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     
     positions_value = Decimal("0")
     total_cost = Decimal("0")
@@ -765,7 +765,7 @@ async def get_portfolio_analytics(
         .where(PositionModel.user_id == user_id)
     )
 
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     sector_buckets: dict[str, Decimal] = {}
     position_values: list[Decimal] = []
     total_unrealized_pct = Decimal("0")

@@ -165,7 +165,7 @@ export default function CreateAnalysisPage() {
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500"
               disabled={apiKeysLoading}
             >
-              <option value="">Use Default (Local/Ollama)</option>
+              <option value="">Use Default (Anthropic)</option>
               
               {/* User's API Keys */}
               {apiKeys && apiKeys.length > 0 && (
@@ -183,16 +183,15 @@ export default function CreateAnalysisPage() {
               
               {/* System Providers */}
               <optgroup label="System Providers">
-                <option value={LLMProvider.LOCAL}>Local (Ollama) - Free</option>
+                <option value={LLMProvider.ANTHROPIC}>Anthropic (Claude) - Default</option>
                 <option value={LLMProvider.OPENAI}>OpenAI - Requires API Key</option>
-                <option value={LLMProvider.ANTHROPIC}>Anthropic - Requires API Key</option>
                 <option value={LLMProvider.GEMINI}>Gemini - Requires API Key</option>
               </optgroup>
             </select>
             <p className="mt-1 text-xs text-gray-500">
-              {provider 
+              {provider
                 ? `Using ${provider.charAt(0).toUpperCase() + provider.slice(1)} for this analysis.`
-                : 'Using default local provider (Ollama). Add API keys in Settings to use other providers.'}
+                : 'Using default Anthropic provider. Add API keys in Settings to use other providers.'}
             </p>
             {!apiKeys || apiKeys.length === 0 ? (
               <p className="mt-1 text-xs text-blue-600">
@@ -205,23 +204,21 @@ export default function CreateAnalysisPage() {
           {provider && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Model Name {provider !== LLMProvider.LOCAL && <span className="text-xs text-gray-500">(Optional)</span>}
+                Model Name <span className="text-xs text-gray-500">(Optional)</span>
               </label>
               <Input
                 type="text"
                 placeholder={
-                  provider === LLMProvider.OPENAI ? "e.g., gpt-4, gpt-3.5-turbo" :
-                  provider === LLMProvider.ANTHROPIC ? "e.g., claude-3-opus, claude-3-sonnet" :
-                  provider === LLMProvider.GEMINI ? "e.g., gemini-pro, gemini-ultra" :
-                  "e.g., llama2, mistral, codellama"
+                  provider === LLMProvider.ANTHROPIC ? "e.g., claude-sonnet-4-6, claude-opus-4-7" :
+                  provider === LLMProvider.OPENAI ? "e.g., gpt-4o, gpt-4o-mini" :
+                  provider === LLMProvider.GEMINI ? "e.g., gemini-1.5-flash, gemini-1.5-pro" :
+                  ""
                 }
                 value={modelName}
                 onChange={(e) => setModelName(e.target.value)}
               />
               <p className="mt-1 text-xs text-gray-500">
-                {provider === LLMProvider.LOCAL 
-                  ? "Specify the local model name (e.g., llama2, mistral). Leave empty for default."
-                  : "Leave empty to use your default model for this provider."}
+                Leave empty to use your default model for this provider.
               </p>
             </div>
           )}

@@ -90,5 +90,15 @@ celery_app.conf.update(
             'task': 'fetch_watched_stock_prices',
             'schedule': crontab(minute='*/15'),
         },
+
+        # ============================================================
+        # NEWS INGESTION
+        # ============================================================
+        # Hourly news fetch for watched/positioned stocks. Marketaux only
+        # (Brave reserved for on-demand to stay under free-tier limits).
+        'fetch-news-hourly': {
+            'task': 'fetch_news_for_watched_stocks',
+            'schedule': crontab(minute=15),
+        },
     },
 )

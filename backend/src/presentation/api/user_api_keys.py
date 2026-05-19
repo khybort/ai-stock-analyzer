@@ -49,8 +49,7 @@ async def create_api_key(
             detail=f"API key already exists for provider {request.provider}",
         )
     
-    # For local provider, no API key needed
-    api_key_value = request.api_key if request.provider != "local" else "local"
+    api_key_value = request.api_key
     
     # For Gemini, if no model_name provided, fetch available models and use default
     model_name = request.model_name

@@ -178,16 +178,22 @@ async def get_widget_data(
     from src.infrastructure.database.repositories.stock_repository import StockRepository
     from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
     from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
+    from src.infrastructure.database.repositories.news_repository import NewsRepository
+    from src.infrastructure.database.repositories.watchlist_repository import WatchlistRepository
     from src.infrastructure.services.widget_data_service import WidgetDataService
-    
+
     stock_repo = StockRepository(db)
     analysis_repo = AnalysisRepository(db)
     recommendation_repo = RecommendationRepository(db)
-    
+    news_repo = NewsRepository(db)
+    watchlist_repo = WatchlistRepository(db)
+
     widget_service = WidgetDataService(
         stock_repository=stock_repo,
         analysis_repository=analysis_repo,
         recommendation_repository=recommendation_repo,
+        news_repository=news_repo,
+        watchlist_repository=watchlist_repo,
     )
     
     data = await widget_service.get_widget_data(widget)

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { cn } from '../utils/cn';
 import { MaterialIcon } from '../primitives/MaterialIcon';
 import { IconButton } from '../primitives/IconButton';
@@ -24,6 +24,10 @@ interface NavShellProps {
   showSearch?: boolean;
   searchPlaceholder?: string;
   onSearch?: (q: string) => void;
+  /** Render a custom search component (e.g. autocomplete) in place of the
+   * default input. When provided, `showSearch`/`searchPlaceholder`/`onSearch`
+   * are ignored. */
+  searchSlot?: ReactNode;
   liveStatus?: { label: string; sublabel?: string };
   topRight?: ReactNode;
   onLogout?: () => void;
@@ -39,6 +43,7 @@ export function NavShell({
   showSearch = true,
   searchPlaceholder = 'Search markets...',
   onSearch,
+  searchSlot,
   liveStatus,
   topRight,
   onLogout,
@@ -49,6 +54,14 @@ export function NavShell({
   const { theme, toggleTheme, density, toggleDensity } = useDesignSystem();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState('');
+
+  // Auto-close the mobile drawer whenever the route changes — covers nav-link
+  // taps and search-autocomplete selections (which navigate via router.push).
+  useEffect(() => {
+    const close = () => setMobileOpen(false);
+    router.events.on('routeChangeStart', close);
+    return () => router.events.off('routeChangeStart', close);
+  }, [router.events]);
 
   const isActive = (href: string) =>
     router.pathname === href || router.pathname.startsWith(href + '/');
@@ -81,7 +94,9 @@ export function NavShell({
           >
             {brand}
           </Link>
-          {showSearch ? (
+          {searchSlot ? (
+            <div className="hidden md:block w-72">{searchSlot}</div>
+          ) : showSearch ? (
             <div className="hidden md:block w-64">
               <Input
                 leadingIcon="search"
@@ -199,9 +214,27 @@ export function NavShell({
           onClick={() => setMobileOpen(false)}
         >
           <aside
-            className="absolute left-0 top-16 bottom-0 w-72 ds-glass-strong border-r border-glass-border p-md"
+            className="absolute left-0 top-16 bottom-0 w-72 ds-glass-strong border-r border-glass-border p-md overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
+            {searchSlot ? (
+              <div className="mb-md">{searchSlot}</div>
+            ) : showSearch ? (
+              <div className="mb-md">
+                <Input
+                  leadingIcon="search"
+                  placeholder={searchPlaceholder}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      onSearch?.(query);
+                      setMobileOpen(false);
+                    }
+                  }}
+                />
+              </div>
+            ) : null}
             <nav className="flex flex-col gap-1">
               {filteredNav.map((item) => (
                 <Link

@@ -4,10 +4,17 @@ from typing import Optional
 
 
 class Symbol:
-    """Stock symbol value object with validation"""
-    
-    SYMBOL_PATTERN = re.compile(r'^[A-Z]{1,5}(\.[A-Z]{1,3})?$')
-    MAX_LENGTH = 10
+    """Stock symbol value object with validation.
+
+    Pattern accepts:
+      AAPL                US equity
+      BRK.B / BRK-B       US class shares (dot or dash separator)
+      TL0.DE / 1TSLA.MI   international suffixes (digits allowed)
+      9988.HK             numeric Hong Kong/etc tickers
+    """
+
+    SYMBOL_PATTERN = re.compile(r'^[A-Z0-9]{1,6}([.\-][A-Z0-9]{1,4})?$')
+    MAX_LENGTH = 12
     
     def __init__(self, value: str):
         if not self._is_valid(value):

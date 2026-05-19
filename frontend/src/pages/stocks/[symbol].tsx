@@ -15,6 +15,7 @@ import { AuthService } from '@/infrastructure/services/AuthService';
 import { StockRepository } from '@/infrastructure/repositories/StockRepository';
 import { WatchlistRepository } from '@/infrastructure/repositories/WatchlistRepository';
 import { AIPredictionRepository } from '@/infrastructure/repositories/AIPredictionRepository';
+import { NewsRepository } from '@/infrastructure/repositories/NewsRepository';
 import { notificationService } from '@/infrastructure/services/NotificationService';
 import type { StockDetail } from '@/domain/entities/Stock';
 import {
@@ -51,6 +52,7 @@ const apiClient = new ApiClient(
 const stockRepository = new StockRepository(apiClient);
 const watchlistRepository = new WatchlistRepository(apiClient);
 const aiPredictionRepository = new AIPredictionRepository(apiClient);
+const newsRepository = new NewsRepository(apiClient);
 
 const RANGES = [
   { id: '1d', label: '1D', interval: '5m' },
@@ -99,6 +101,21 @@ export default function StockDetailPage() {
     enabled: Boolean(sym),
     queryFn: () => aiPredictionRepository.getPrediction(sym),
     staleTime: 5 * 60_000,
+  });
+
+  const { data: news, isLoading: newsLoading } = useQuery({
+    queryKey: ['news', 'symbol', sym],
+    enabled: Boolean(sym),
+    queryFn: () => newsRepository.getForSymbol(sym, 6),
+    staleTime: 5 * 60_000,
+  });
+
+  const refreshNews = useMutation({
+    mutationFn: () => newsRepository.triggerFetch(sym, true),
+    onSuccess: () => {
+      notificationService.success('Fetching latest news…');
+      setTimeout(() => queryClient.invalidateQueries({ queryKey: ['news', 'symbol', sym] }), 4000);
+    },
   });
 
   const { data: isInWatchlist, refetch: refetchWatchlist } = useQuery<boolean>({
@@ -220,10 +237,16 @@ export default function StockDetailPage() {
             {detail && detail.historicalPrices && detail.historicalPrices.length > 0 ? (
               <PriceChart
                 data={detail.historicalPrices.map((p) => ({
-                  time: p.timestamp.slice(0, 10),
-                  value: p.close ?? p.price,
+                  date: p.timestamp.slice(0, 10),
+                  price: p.close ?? p.price,
+                  open: p.open,
+                  high: p.high,
+                  low: p.low,
+                  close: p.close,
+                  volume: p.volume,
                 }))}
                 height={420}
+                priceChange={detail.priceChangePercent24h ?? 0}
               />
             ) : null}
           </ChartFrame>
@@ -374,6 +397,74 @@ export default function StockDetailPage() {
               </p>
             </Card>
           ) : null}
+
+          {/* Latest News */}
+          <Card variant="glass" padded={false} className="p-md">
+            <div className="flex items-center justify-between mb-sm">
+              <h4 className="text-headline-sm text-on-surface">Latest News</h4>
+              <IconButton
+                icon="refresh"
+                label="Refresh news"
+                size="sm"
+                disabled={refreshNews.isPending}
+                onClick={() => refreshNews.mutate()}
+              />
+            </div>
+            {newsLoading ? (
+              <Skeleton className="h-32 w-full" />
+            ) : news && news.length > 0 ? (
+              <ul className="flex flex-col">
+                {news.slice(0, 6).map((article) => {
+                  const dot =
+                    article.sentiment === 'positive'
+                      ? 'bg-price-up'
+                      : article.sentiment === 'negative'
+                        ? 'bg-price-down'
+                        : 'bg-on-surface-variant';
+                  const when = new Date(article.publishedAt);
+                  const diffH = Math.max(0, Math.floor((Date.now() - when.getTime()) / 3_600_000));
+                  const relative =
+                    diffH < 1
+                      ? 'just now'
+                      : diffH < 24
+                        ? `${diffH}h ago`
+                        : `${Math.floor(diffH / 24)}d ago`;
+                  return (
+                    <li
+                      key={article.id}
+                      className="py-2 border-b last:border-b-0 border-outline-variant/40"
+                    >
+                      <a
+                        href={article.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-start gap-2 hover:text-primary"
+                      >
+                        <span
+                          className={`mt-1.5 w-2 h-2 rounded-full flex-shrink-0 ${dot}`}
+                          title={article.sentiment}
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-body-sm text-on-surface font-medium line-clamp-2">
+                            {article.title}
+                          </p>
+                          <p className="text-label-md text-on-surface-variant mt-0.5">
+                            {article.source} · {relative}
+                          </p>
+                        </div>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <EmptyState
+                icon="newspaper"
+                title="No news yet"
+                description="Tap refresh to fetch headlines for this symbol."
+              />
+            )}
+          </Card>
         </aside>
       </div>
     </MainLayout>

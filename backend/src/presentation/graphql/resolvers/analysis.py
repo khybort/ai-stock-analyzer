@@ -124,8 +124,8 @@ class AnalysisResolver:
             api_key_repository=api_key_repo,
         )
         
-        # Use local provider by default
-        provider = LLMProvider.LOCAL
+        # Default provider: Anthropic (system key fallback)
+        provider = LLMProvider.ANTHROPIC
         
         # Rate limit check
         try:
@@ -183,8 +183,8 @@ class AnalysisResolver:
             api_key_repository=api_key_repo,
         )
         
-        # Determine provider
-        provider = LLMProvider(input.provider) if input.provider else LLMProvider.LOCAL
+        # Determine provider (Anthropic is the default)
+        provider = LLMProvider(input.provider) if input.provider else LLMProvider.ANTHROPIC
         
         # Rate limit check
         try:

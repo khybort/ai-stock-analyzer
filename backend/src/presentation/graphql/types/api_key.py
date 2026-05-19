@@ -9,10 +9,9 @@ import strawberry
 
 class LLMProviderEnum(str, Enum):
     """LLM provider enum"""
-    OPENAI = "openai"
     ANTHROPIC = "anthropic"
+    OPENAI = "openai"
     GEMINI = "gemini"
-    LOCAL = "local"
 
 
 # Convert to Strawberry enum

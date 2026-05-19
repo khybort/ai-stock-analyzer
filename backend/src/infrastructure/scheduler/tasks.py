@@ -22,6 +22,11 @@ def run_async(coro):
     """
     Run async coroutine in Celery task context.
     Creates a new event loop for each task to avoid conflicts.
+
+    Each new loop forces SQLAlchemy's async engine to discard its old
+    asyncpg pool (which is bound to a previous, now-closed loop) before
+    running the coroutine. Without this, repeated celery tasks raise
+    "got Future ... attached to a different loop" on first DB access.
     """
     try:
         # Check if there's already a running loop
@@ -33,13 +38,22 @@ def run_async(coro):
             loop = None
         except RuntimeError:
             loop = None
-        
+
         # Create new event loop
         if loop is None:
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
-        
+
         try:
+            # Reset connection pool tied to a stale event loop. close=False
+            # abandons the old connections without trying to close them in
+            # the wrong loop (which would itself raise "different loop").
+            try:
+                from src.infrastructure.database.base import engine
+                loop.run_until_complete(engine.dispose(close=False))
+            except Exception as dispose_err:
+                logger.debug(f"engine.dispose() skipped: {dispose_err}")
+
             return loop.run_until_complete(coro)
         finally:
             if loop and not loop.is_closed():
@@ -94,25 +108,24 @@ def auto_analyze_stock(self, stock_id: int, user_id: int, symbol: str):
                 # Find all available providers for this user
                 available_providers = []
                 
-                # Check for API keys
-                for p in [LLMProvider.GEMINI, LLMProvider.OPENAI, LLMProvider.ANTHROPIC]:
+                # Check for user-configured API keys
+                for p in [LLMProvider.ANTHROPIC, LLMProvider.OPENAI, LLMProvider.GEMINI]:
                     try:
                         key = await api_key_repo.get_by_user_and_provider(user_id, p)
                         if key and key.is_active:
                             available_providers.append((p, key.api_key, key.model_name))
                     except Exception as e:
                         logger.debug(f"Error checking API key for {p}: {e}")
-                
-                # Always include local (Ollama) as fallback
-                available_providers.append((LLMProvider.LOCAL, None, None))
-                
-                # Prioritize providers: prefer user's API keys, then local
-                # Sort by priority: GEMINI > OPENAI > ANTHROPIC > LOCAL
+
+                # System Anthropic fallback (uses settings.ANTHROPIC_API_KEY).
+                # Skip if user already has their own Anthropic key.
+                if not any(p == LLMProvider.ANTHROPIC for p, _, _ in available_providers):
+                    available_providers.append((LLMProvider.ANTHROPIC, None, None))
+
                 provider_priority = {
-                    LLMProvider.GEMINI: 1,
+                    LLMProvider.ANTHROPIC: 1,
                     LLMProvider.OPENAI: 2,
-                    LLMProvider.ANTHROPIC: 3,
-                    LLMProvider.LOCAL: 4,
+                    LLMProvider.GEMINI: 3,
                 }
                 available_providers.sort(key=lambda x: provider_priority.get(x[0], 99))
                 
@@ -257,8 +270,8 @@ def process_analysis_with_provider(
                 price_data = await stock_repo.get_latest_price(stock_id)
                 if not price_data:
                     # Fetch fresh price data
-                    from src.infrastructure.external.yahoo_finance import YahooFinanceClient
-                    yahoo_client = YahooFinanceClient()
+                    from src.infrastructure.external.stock_data_factory import get_stock_data_client
+                    yahoo_client = get_stock_data_client()
                     fresh_price = await yahoo_client.get_current_price(stock.symbol)
                     if fresh_price:
                         price_entity = yahoo_client.to_stock_price_entity(stock.id, fresh_price)
@@ -266,8 +279,8 @@ def process_analysis_with_provider(
                         price_data = price_entity
                 
                 # Get additional stock info for richer analysis
-                from src.infrastructure.external.yahoo_finance import YahooFinanceClient
-                yahoo_client = YahooFinanceClient()
+                from src.infrastructure.external.stock_data_factory import get_stock_data_client
+                yahoo_client = get_stock_data_client()
                 stock_info = await yahoo_client.get_stock_info(stock.symbol)
                 
                 stock_data = {
@@ -494,11 +507,13 @@ def execute_scheduled_analysis(schedule_id: int, stock_id: int, user_id: int, an
             
             # Find available providers
             available_providers = []
-            for p in [LLMProvider.GEMINI, LLMProvider.OPENAI, LLMProvider.ANTHROPIC]:
+            for p in [LLMProvider.ANTHROPIC, LLMProvider.OPENAI, LLMProvider.GEMINI]:
                 key = await api_key_repo.get_by_user_and_provider(user_id, p)
                 if key:
                     available_providers.append((p, key.api_key, key.model_name))
-            available_providers.append((LLMProvider.LOCAL, None, None))
+            # System Anthropic fallback if user has no key
+            if not any(p == LLMProvider.ANTHROPIC for p, _, _ in available_providers):
+                available_providers.append((LLMProvider.ANTHROPIC, None, None))
             
             # Create analysis for primary provider
             provider_data = available_providers[0]
@@ -602,10 +617,10 @@ def fetch_stock_prices(symbol: str):
     logger.info(f"Fetching prices for {symbol}")
     
     async def _fetch():
-        from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
         from src.domain.value_objects.symbol import Symbol
         
-        yahoo_client = YahooFinanceClient()
+        yahoo_client = get_stock_data_client()
         price_data = await yahoo_client.get_current_price(symbol)
         
         if not price_data:
@@ -638,16 +653,17 @@ def fetch_watched_stock_prices():
     
     async def _fetch_all():
         async with AsyncSessionLocal() as session:
-            stock_repo = StockRepository(session)
-            watched = await stock_repo.get_all_watched()
-            
-            fetched = 0
-            for stock in watched[:10]:  # Limit to avoid rate limits
-                fetch_stock_prices.delay(stock.symbol)
-                fetched += 1
-                await asyncio.sleep(0.5)  # Rate limit
-            
-            return {"fetched": fetched}
+            # Reuse the shared "what stocks does any user care about" helper —
+            # union of positions, recently-viewed stocks, and preferred sectors.
+            symbols = await get_dynamic_stock_list(session)
+
+        fetched = 0
+        for symbol in symbols[:10]:  # Limit to avoid rate limits
+            fetch_stock_prices.delay(symbol)
+            fetched += 1
+            await asyncio.sleep(0.5)  # Rate limit
+
+        return {"fetched": fetched}
     
     try:
         return run_async(_fetch_all())
@@ -665,7 +681,7 @@ def process_analysis(analysis_id: int, stock_id: int, user_id: int, analysis_typ
         stock_id=stock_id,
         user_id=user_id,
         analysis_type=analysis_type,
-        provider="local",
+        provider="anthropic",
         api_key=None,
         prompt=prompt,
     )
@@ -701,10 +717,12 @@ async def get_dynamic_stock_list(session, user_id: int = None) -> list:
         if row[0]:
             symbols.add(row[0])
     
-    # 2. Get watched/recently viewed stocks
+    # 2. Get watched/recently viewed stocks (most-recently-created first —
+    # StockModel doesn't track an updated_at column, so created_at is the
+    # closest proxy for "what users have touched lately").
     result = await session.execute(
         select(StockModel.symbol)
-        .order_by(desc(StockModel.updated_at))
+        .order_by(desc(StockModel.created_at))
         .limit(50)
     )
     for row in result.fetchall():
@@ -759,9 +777,9 @@ async def get_all_user_profiles(session) -> list:
 
 async def get_trending_from_yahoo() -> list:
     """Fetch real trending stocks from Yahoo Finance"""
-    from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+    from src.infrastructure.external.stock_data_factory import get_stock_data_client
     
-    yahoo = YahooFinanceClient()
+    yahoo = get_stock_data_client()
     
     try:
         # Yahoo Finance trending tickers endpoint
@@ -791,9 +809,9 @@ def scan_market_open():
     logger.info("🔔 Market Open Scanner starting...")
     
     async def _scan():
-        from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
         
-        yahoo = YahooFinanceClient()
+        yahoo = get_stock_data_client()
         results = []
         
         async with AsyncSessionLocal() as session:
@@ -866,9 +884,9 @@ def scan_market_close():
     logger.info("🔔 Market Close Scanner starting...")
     
     async def _scan():
-        from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
         
-        yahoo = YahooFinanceClient()
+        yahoo = get_stock_data_client()
         results = {"gainers": [], "losers": [], "summary": {}}
         
         async with AsyncSessionLocal() as session:
@@ -915,9 +933,9 @@ def scan_top_movers():
     logger.info("📈 Top Movers Scanner starting...")
     
     async def _scan():
-        from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
         
-        yahoo = YahooFinanceClient()
+        yahoo = get_stock_data_client()
         movers = []
         
         async with AsyncSessionLocal() as session:
@@ -977,11 +995,11 @@ def portfolio_watchdog():
     logger.info("🐕 Portfolio Watchdog starting...")
     
     async def _watch():
-        from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
         from src.infrastructure.database.models.wallet import PositionModel
         from sqlalchemy import select, distinct
         
-        yahoo = YahooFinanceClient()
+        yahoo = get_stock_data_client()
         alerts = []
         
         # Risk-based alert thresholds
@@ -1096,8 +1114,8 @@ def analyze_trending_stocks():
                 try:
                     stock = await stock_repo.get_by_symbol(Symbol(symbol))
                     if not stock:
-                        from src.infrastructure.external.yahoo_finance import YahooFinanceClient
-                        yahoo = YahooFinanceClient()
+                        from src.infrastructure.external.stock_data_factory import get_stock_data_client
+                        yahoo = get_stock_data_client()
                         info = await yahoo.get_stock_info(symbol)
                         if info:
                             stock = yahoo.to_stock_entity(symbol, info)
@@ -1128,7 +1146,7 @@ def analyze_trending_stocks():
                             stock_id=stock.id,
                             user_id=0,  # System
                             analysis_type="technical",
-                            provider="local",
+                            provider="anthropic",
                             api_key=None,
                         )
                         
@@ -1157,9 +1175,9 @@ def generate_daily_summary():
     logger.info("📝 Generating Daily Market Summary...")
     
     async def _generate():
-        from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
         
-        yahoo = YahooFinanceClient()
+        yahoo = get_stock_data_client()
         summary = {
             "date": datetime.utcnow().strftime("%Y-%m-%d"),
             "top_gainers": [],
@@ -1281,11 +1299,11 @@ def check_price_alerts():
         # This would check a price_alerts table and trigger notifications
         # For now, we check portfolio positions for stop-loss/take-profit levels
         
-        from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
         from src.infrastructure.database.models.wallet import PositionModel
         from sqlalchemy import select
         
-        yahoo = YahooFinanceClient()
+        yahoo = get_stock_data_client()
         triggered = []
         
         async with AsyncSessionLocal() as session:
@@ -1374,7 +1392,7 @@ def run_backtest_task(
     from datetime import date as _date
     from src.domain.entities.backtest import BacktestRequest, StrategyType
     from src.infrastructure.external.backtesting_service import BacktestingService
-    from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+    from src.infrastructure.external.stock_data_factory import get_stock_data_client
     from src.application.use_cases.run_backtest_use_case import RunBacktestUseCase
 
     async def _run() -> dict:
@@ -1385,9 +1403,9 @@ def run_backtest_task(
             end_date=_date.fromisoformat(end_date),
             params=params or {},
         )
-        yahoo_client = YahooFinanceClient()
+        client = get_stock_data_client()
         svc = BacktestingService()
-        use_case = RunBacktestUseCase(yahoo_client=yahoo_client, backtesting_service=svc)
+        use_case = RunBacktestUseCase(stock_data_client=client, backtesting_service=svc)
         result = await use_case.execute(request)
         return result.to_dict()
 
@@ -1398,3 +1416,216 @@ def run_backtest_task(
         if self.request.retries < self.max_retries:
             raise self.retry(exc=exc, countdown=30 * (self.request.retries + 1))
         return {"status": "error", "error": str(exc)}
+
+
+# ============================================================================
+# NEWS INGESTION + SENTIMENT
+# ============================================================================
+
+@celery_app.task(name="fetch_news_for_watched_stocks", bind=True, max_retries=2)
+def fetch_news_for_watched_stocks(self):
+    """Hourly: queue news fetch for each symbol in the dynamic watch list."""
+    logger.info("📰 Scheduling news fetch for watched stocks...")
+
+    async def _schedule():
+        async with AsyncSessionLocal() as session:
+            symbols = await get_dynamic_stock_list(session)
+        from src.config import settings as cfg
+        capped = symbols[: cfg.NEWS_MAX_SYMBOLS_PER_RUN]
+        for symbol in capped:
+            try:
+                fetch_news_for_symbol.delay(symbol, include_brave=False)
+            except Exception as e:
+                logger.warning(f"Failed to queue news fetch for {symbol}: {e}")
+        return {"scheduled": len(capped), "total_candidates": len(symbols)}
+
+    try:
+        return run_async(_schedule())
+    except Exception as e:
+        logger.error(f"fetch_news_for_watched_stocks error: {e}", exc_info=True)
+        return {"status": "error", "error": str(e)}
+
+
+@celery_app.task(name="fetch_news_for_symbol", bind=True, max_retries=2, default_retry_delay=60)
+def fetch_news_for_symbol(self, symbol: str, include_brave: bool = False):
+    """Fetch articles for `symbol` from the configured news provider (and Brave
+    when explicitly requested, e.g. user-triggered on-demand fetch).
+    Persists via NewsRepository.upsert and then queues sentiment analysis.
+    """
+    logger.info(f"📰 Fetching news for {symbol} (brave={include_brave})")
+
+    async def _fetch():
+        from src.config import settings as cfg
+        from src.domain.entities.news import NewsArticle, sentiment_from_score
+        from src.domain.value_objects.symbol import Symbol
+        from src.infrastructure.database.repositories.news_repository import NewsRepository
+        from src.infrastructure.external.news_api_client import news_client_factory
+        from src.infrastructure.external.brave_search_client import brave_client_factory
+        from decimal import Decimal
+
+        async with AsyncSessionLocal() as session:
+            stock_repo = StockRepository(session)
+            news_repo = NewsRepository(session)
+
+            stock = await stock_repo.get_by_symbol(Symbol(symbol))
+            if not stock or stock.id is None:
+                logger.warning(f"Stock {symbol} not found in DB — cannot persist news")
+                return {"status": "skipped", "reason": "stock_not_found", "symbol": symbol}
+
+            # 1. Structured news provider (Marketaux / Finnhub)
+            raw_articles: list[dict] = []
+            news_client = news_client_factory()
+            if news_client is not None:
+                try:
+                    raw_articles.extend(
+                        await news_client.fetch_for_symbol(
+                            symbol, limit=cfg.NEWS_MAX_ARTICLES_PER_STOCK
+                        )
+                    )
+                except Exception as e:
+                    logger.warning(f"News provider fetch failed for {symbol}: {e}")
+
+            # 2. Brave Search (opt-in: only on-demand to stay under 2k/month)
+            if include_brave and cfg.BRAVE_SEARCH_ENABLED:
+                brave = brave_client_factory()
+                if brave is not None:
+                    company = (stock.name or "").strip()
+                    query = f"{symbol} {company} stock" if company else f"{symbol} stock"
+                    try:
+                        raw_articles.extend(await brave.search_news(query, count=cfg.BRAVE_RESULTS_PER_QUERY))
+                    except Exception as e:
+                        logger.warning(f"Brave search failed for {symbol}: {e}")
+
+            # 3. Dedupe by URL across providers (keep the entry with a real sentiment_score).
+            by_url: dict[str, dict] = {}
+            for art in raw_articles:
+                url = (art.get("url") or "").strip()
+                if not url:
+                    continue
+                existing = by_url.get(url)
+                if existing is None or (existing.get("sentiment_score") is None and art.get("sentiment_score") is not None):
+                    by_url[url] = art
+
+            saved = 0
+            for art in by_url.values():
+                try:
+                    score = art.get("sentiment_score")
+                    score_dec = Decimal(str(round(float(score), 4))) if score is not None else None
+                    entity = NewsArticle(
+                        id=None,
+                        stock_id=stock.id,
+                        external_id=str(art.get("external_id") or art.get("url") or "")[:512],
+                        title=(art.get("title") or "")[:512],
+                        url=(art.get("url") or "")[:1024],
+                        source=(art.get("source") or "unknown")[:128],
+                        published_at=art.get("published_at"),
+                        summary=art.get("summary"),
+                        sentiment=sentiment_from_score(float(score) if score is not None else None),
+                        sentiment_score=score_dec,
+                        relevance_score=None,
+                        raw_provider=art.get("raw_provider", "unknown"),
+                    )
+                    if not entity.external_id or not entity.url or not entity.title:
+                        continue
+                    await news_repo.upsert(entity)
+                    saved += 1
+                except Exception as e:
+                    logger.debug(f"Failed to persist article for {symbol}: {e}")
+
+            await session.commit()
+
+        # Queue LLM-driven sentiment summary if we saved anything.
+        if saved > 0:
+            try:
+                analyze_news_sentiment_task.delay(stock_id=stock.id, symbol=symbol)
+            except Exception as e:
+                logger.warning(f"Failed to queue news sentiment analysis for {symbol}: {e}")
+
+        return {"status": "success", "symbol": symbol, "saved": saved, "fetched": len(by_url)}
+
+    try:
+        return run_async(_fetch())
+    except Exception as e:
+        logger.error(f"fetch_news_for_symbol error for {symbol}: {e}", exc_info=True)
+        return {"status": "error", "error": str(e), "symbol": symbol}
+
+
+@celery_app.task(name="analyze_news_sentiment_task", bind=True, max_retries=2, default_retry_delay=120)
+def analyze_news_sentiment_task(self, stock_id: int, symbol: str):
+    """LLM summarizes recent articles + emits an aggregate news signal."""
+    logger.info(f"📰 Analyzing news sentiment for {symbol} (stock_id={stock_id})")
+
+    async def _analyze():
+        from src.config import settings as cfg
+        from src.infrastructure.database.repositories.news_repository import NewsRepository
+        from src.infrastructure.external.llm_factory import LLMFactory
+        from src.domain.entities.user_api_key import LLMProvider
+
+        async with AsyncSessionLocal() as session:
+            news_repo = NewsRepository(session)
+            articles = await news_repo.get_by_stock_id(stock_id, limit=10)
+
+        if not articles:
+            return {"status": "skipped", "reason": "no_articles"}
+
+        article_dicts = [
+            {
+                "external_id": a.external_id,
+                "title": a.title,
+                "url": a.url,
+                "source": a.source,
+                "published_at": a.published_at.isoformat() if a.published_at else None,
+            }
+            for a in articles
+        ]
+
+        # Use the news-specific helper on the Anthropic client. Falls back via
+        # LLMFactory to other providers if Anthropic key is missing.
+        result: dict | None = None
+        try:
+            from src.infrastructure.external.llm_client import LLMClient
+            if not cfg.ANTHROPIC_API_KEY and not cfg.OPENAI_API_KEY:
+                logger.info("No LLM keys configured — skipping news sentiment analysis")
+                return {"status": "skipped", "reason": "no_llm_key"}
+
+            client = LLMFactory.create_client(LLMProvider.ANTHROPIC) if cfg.ANTHROPIC_API_KEY else LLMFactory.create_client(LLMProvider.OPENAI)
+            if isinstance(client, LLMClient):
+                result = await client.analyze_news_sentiment(
+                    symbol=symbol,
+                    articles=article_dicts,
+                    enable_web_search=cfg.NEWS_ANALYSIS_ENABLE_WEB_SEARCH,
+                )
+        except Exception as e:
+            logger.warning(f"news sentiment LLM failed for {symbol}: {e}")
+            return {"status": "error", "error": str(e)}
+
+        if not result:
+            return {"status": "error", "reason": "no_result"}
+
+        # Emit Kafka signal so dashboard/realtime services can pick it up.
+        try:
+            kafka_producer.publish_market_update({
+                "type": "news_signal",
+                "symbol": symbol,
+                "sentiment": result.get("sentiment", "neutral"),
+                "sentiment_score": result.get("sentiment_score"),
+                "summary": result.get("summary"),
+                "confidence": result.get("confidence"),
+                "article_count": len(articles),
+                "timestamp": datetime.utcnow().isoformat(),
+            })
+        except Exception as e:
+            logger.debug(f"Kafka news_signal publish failed: {e}")
+
+        return {
+            "status": "success",
+            "symbol": symbol,
+            "sentiment": result.get("sentiment"),
+            "score": result.get("sentiment_score"),
+        }
+
+    try:
+        return run_async(_analyze())
+    except Exception as e:
+        logger.error(f"analyze_news_sentiment_task error for {symbol}: {e}", exc_info=True)
+        return {"status": "error", "error": str(e)}

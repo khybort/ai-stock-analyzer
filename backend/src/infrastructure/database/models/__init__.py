@@ -10,6 +10,7 @@ from .llm_model import LLMModelModel
 from .watchlist import WatchlistModel
 from .wallet import WalletModel, TransactionModel, PositionModel, PortfolioSnapshotModel
 from .risk_profile import RiskProfileModel
+from .news import NewsArticleModel
 
 __all__ = [
     "UserModel",
@@ -27,5 +28,6 @@ __all__ = [
     "PositionModel",
     "PortfolioSnapshotModel",
     "RiskProfileModel",
+    "NewsArticleModel",
 ]
 

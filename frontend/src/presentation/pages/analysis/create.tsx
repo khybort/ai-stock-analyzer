@@ -133,7 +133,7 @@ export default function CreateAnalysisPage() {
               }}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500"
             >
-              <option value="">Use Default (Local)</option>
+              <option value="">Use Default (Anthropic)</option>
               {apiKeys
                 ?.filter((key) => key.isActive)
                 .map((key) => (
@@ -141,10 +141,9 @@ export default function CreateAnalysisPage() {
                     {key.provider} - {key.modelName}
                   </option>
                 ))}
-              <option value={LLMProvider.OPENAI}>OpenAI (System)</option>
               <option value={LLMProvider.ANTHROPIC}>Anthropic (System)</option>
+              <option value={LLMProvider.OPENAI}>OpenAI (System)</option>
               <option value={LLMProvider.GEMINI}>Gemini (System)</option>
-              <option value={LLMProvider.LOCAL}>Local (Ollama)</option>
             </select>
             <p className="mt-1 text-xs text-gray-500">
               Select a provider to use for this analysis. Your API keys are preferred over system defaults.
@@ -157,7 +156,7 @@ export default function CreateAnalysisPage() {
               <label className="block text-sm font-medium text-gray-700 mb-2">Model Name (Optional)</label>
               <Input
                 type="text"
-                placeholder="e.g., gpt-4, claude-3-opus, gemini-pro, llama2"
+                placeholder="e.g., claude-sonnet-4-6, gpt-4o-mini, gemini-1.5-flash"
                 value={modelName}
                 onChange={(e) => setModelName(e.target.value)}
               />

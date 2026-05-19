@@ -1,27 +1,36 @@
 """LLM client for OpenAI and Anthropic"""
+import logging
 from typing import Optional, Dict, Any, List
 import openai
 from anthropic import Anthropic
 from src.config import settings
 
+logger = logging.getLogger(__name__)
+
 
 class LLMClient:
     """LLM client supporting OpenAI and Anthropic"""
-    
-    def __init__(self):
-        self.provider = settings.LLM_PROVIDER
-        self.model = settings.LLM_MODEL
-        
+
+    def __init__(
+        self,
+        provider: Optional[str] = None,
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
+    ):
+        self.provider = provider or settings.LLM_PROVIDER
+        self.model = model or settings.LLM_MODEL
+
         if self.provider == "openai":
-            if not settings.OPENAI_API_KEY:
+            key = api_key or settings.OPENAI_API_KEY
+            if not key:
                 raise ValueError("OPENAI_API_KEY is required for OpenAI provider")
-            openai.api_key = settings.OPENAI_API_KEY
-            self._openai_client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
-        
+            self._openai_client = openai.OpenAI(api_key=key)
+
         elif self.provider == "anthropic":
-            if not settings.ANTHROPIC_API_KEY:
+            key = api_key or settings.ANTHROPIC_API_KEY
+            if not key:
                 raise ValueError("ANTHROPIC_API_KEY is required for Anthropic provider")
-            self._anthropic_client = Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+            self._anthropic_client = Anthropic(api_key=key)
         else:
             raise ValueError(f"Unsupported LLM provider: {self.provider}")
     
@@ -69,10 +78,12 @@ class LLMClient:
         self,
         system_prompt: str,
         user_prompt: str,
+        enable_web_search: bool = False,
+        max_web_search_uses: int = 3,
     ) -> Dict[str, Any]:
-        """Analyze with Anthropic"""
+        """Analyze with Anthropic, optionally letting the model use web_search."""
         try:
-            message = self._anthropic_client.messages.create(
+            kwargs: Dict[str, Any] = dict(
                 model=self.model,
                 max_tokens=2000,
                 system=system_prompt,
@@ -80,13 +91,84 @@ class LLMClient:
                     {"role": "user", "content": user_prompt},
                 ],
             )
-            
-            content = message.content[0].text
-            
-            # Enhanced JSON parsing with fallback
+            if enable_web_search:
+                kwargs["tools"] = [
+                    {
+                        "type": "web_search_20250305",
+                        "name": "web_search",
+                        "max_uses": max_web_search_uses,
+                    }
+                ]
+            message = self._anthropic_client.messages.create(**kwargs)
+
+            # Collect text from all content blocks (web_search produces extra blocks).
+            text_parts: List[str] = []
+            for block in message.content:
+                if getattr(block, "type", None) == "text":
+                    text_parts.append(block.text)
+            content = "\n".join(text_parts) if text_parts else (
+                message.content[0].text if message.content else ""
+            )
+
             return LLMClient._parse_response(content)
         except Exception as e:
             raise Exception(f"Anthropic API error: {str(e)}")
+
+    async def analyze_news_sentiment(
+        self,
+        symbol: str,
+        articles: List[Dict[str, Any]],
+        enable_web_search: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """Summarize a batch of news headlines for a symbol and score sentiment.
+
+        Returns: { sentiment, sentiment_score (-1..1), summary, key_themes[],
+                   article_relevance: {external_id: score 0..1}, confidence }
+        """
+        web_search = (
+            settings.NEWS_ANALYSIS_ENABLE_WEB_SEARCH
+            if enable_web_search is None
+            else enable_web_search
+        )
+
+        bullets = []
+        for art in articles[:15]:
+            ext = art.get("external_id") or art.get("url", "")
+            bullets.append(
+                f"- [{ext}] {art.get('title','').strip()} "
+                f"(source={art.get('source','?')}, published={art.get('published_at')})"
+            )
+        articles_block = "\n".join(bullets) if bullets else "(no recent articles)"
+
+        system_prompt = (
+            "You are a financial news analyst. Given a batch of recent headlines "
+            "about a public company, produce a concise sentiment read for traders. "
+            "Use web_search ONLY if you must verify a specific fact you're unsure about. "
+            "Reply with strict JSON, no markdown fences."
+        )
+        user_prompt = f"""Symbol: {symbol}
+
+Recent headlines:
+{articles_block}
+
+Return JSON exactly in this shape:
+{{
+  "sentiment": "positive" | "neutral" | "negative",
+  "sentiment_score": float between -1 and 1,
+  "summary": "2-3 sentence trader-oriented summary",
+  "key_themes": ["theme1", "theme2"],
+  "article_relevance": {{ "<external_id>": 0.0-1.0 }},
+  "confidence": 0.0-1.0
+}}
+"""
+        if self.provider == "anthropic":
+            return await self._analyze_with_anthropic(
+                system_prompt,
+                user_prompt,
+                enable_web_search=web_search,
+            )
+        # OpenAI / others — web_search not supported, fall back to text-only.
+        return await self._analyze_with_openai(system_prompt, user_prompt)
     
     def _get_system_prompt(self, analysis_type: str) -> str:
         """Get system prompt based on analysis type"""

@@ -23,7 +23,7 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<'api-keys' | 'profile'>('api-keys');
   const [editingKey, setEditingKey] = useState<UserAPIKey | null>(null);
   const [showKeyForm, setShowKeyForm] = useState(false);
-  const [formProvider, setFormProvider] = useState<LLMProvider>(LLMProvider.OPENAI);
+  const [formProvider, setFormProvider] = useState<LLMProvider>(LLMProvider.ANTHROPIC);
   const [formApiKey, setFormApiKey] = useState('');
   const [formModelName, setFormModelName] = useState('');
 
@@ -83,7 +83,7 @@ export default function SettingsPage() {
   });
 
   const resetForm = () => {
-    setFormProvider(LLMProvider.OPENAI);
+    setFormProvider(LLMProvider.ANTHROPIC);
     setFormApiKey('');
     setFormModelName('');
   };
@@ -118,14 +118,12 @@ export default function SettingsPage() {
 
   const getProviderModels = (provider: LLMProvider): string[] => {
     switch (provider) {
-      case LLMProvider.OPENAI:
-        return ['gpt-4', 'gpt-4-turbo', 'gpt-3.5-turbo'];
       case LLMProvider.ANTHROPIC:
-        return ['claude-3-opus-20240229', 'claude-3-sonnet-20240229', 'claude-3-haiku-20240307'];
+        return ['claude-sonnet-4-6', 'claude-opus-4-7', 'claude-haiku-4-5-20251001'];
+      case LLMProvider.OPENAI:
+        return ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo'];
       case LLMProvider.GEMINI:
-        return ['gemini-pro', 'gemini-pro-vision'];
-      case LLMProvider.LOCAL:
-        return ['llama2', 'mistral', 'codellama'];
+        return ['gemini-1.5-flash', 'gemini-1.5-pro'];
       default:
         return [];
     }
@@ -198,10 +196,9 @@ export default function SettingsPage() {
                       disabled={!!editingKey}
                       className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-primary-500 focus:border-primary-500"
                     >
-                      <option value={LLMProvider.OPENAI}>OpenAI</option>
                       <option value={LLMProvider.ANTHROPIC}>Anthropic (Claude)</option>
+                      <option value={LLMProvider.OPENAI}>OpenAI</option>
                       <option value={LLMProvider.GEMINI}>Google Gemini</option>
-                      <option value={LLMProvider.LOCAL}>Local (Ollama)</option>
                     </select>
                   </div>
 
@@ -315,12 +312,12 @@ export default function SettingsPage() {
                 </div>
               )}
 
-              {/* Local Model Info */}
+              {/* System Default Info */}
               <div className="mt-6 bg-primary-50 border border-primary-200 rounded-lg p-4">
-                <h3 className="text-sm font-semibold text-primary-900 mb-2">Local Model (Ollama)</h3>
+                <h3 className="text-sm font-semibold text-primary-900 mb-2">System Default: Anthropic Claude</h3>
                 <p className="text-sm text-primary-700">
-                  Local models don't require an API key. They use the Ollama service running on your server.
-                  Available models are managed through the Ollama interface.
+                  If no API key is configured for your account, analyses fall back to the
+                  system Anthropic key (Claude Sonnet 4.6). Add your own key above to override.
                 </p>
               </div>
             </div>

@@ -13,7 +13,8 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from src.infrastructure.cache.redis_cache import cache
-from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
+from src.domain.repositories.stock_data_client import IStockDataClient
 from src.presentation.middleware.auth import get_current_user
 
 router = APIRouter(prefix="/market", tags=["Market Intelligence"])
@@ -102,7 +103,7 @@ async def _safe_cache_set(key: str, value: Dict[str, Any], ttl: int) -> None:
         pass
 
 
-async def _fetch_index_card(client: YahooFinanceClient, symbol: str, name: str) -> Optional[IndexCard]:
+async def _fetch_index_card(client: IStockDataClient, symbol: str, name: str) -> Optional[IndexCard]:
     """Pull a quote + a short history slice to render the sparkline."""
     quote = await client.get_quote(symbol)
     history = await client.get_historical_data(symbol, period="5d", interval="1h")
@@ -145,7 +146,7 @@ async def get_market_indices(
         for s in [x.strip().upper() for x in extra.split(",") if x.strip()]:
             symbols.append((s, s))
 
-    client = YahooFinanceClient()
+    client = get_stock_data_client()
     cards: List[IndexCard] = []
     for sym, name in symbols:
         try:
@@ -171,7 +172,7 @@ async def get_sector_health(_user: dict = Depends(get_current_user)):
     if cached:
         return SectorHealthResponse(**cached)
 
-    client = YahooFinanceClient()
+    client = get_stock_data_client()
     symbols = [t for _, t in SECTOR_TICKERS]
     quotes = await client.get_multiple_quotes(symbols)
 
@@ -203,7 +204,7 @@ async def get_intelligence_summary(_user: dict = Depends(get_current_user)):
     if cached:
         return IntelligenceSummaryResponse(**cached)
 
-    client = YahooFinanceClient()
+    client = get_stock_data_client()
     sp = await client.get_quote("^GSPC")
     sector_quotes = await client.get_multiple_quotes([t for _, t in SECTOR_TICKERS])
 

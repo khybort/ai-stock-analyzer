@@ -11,7 +11,7 @@ from typing import List, Optional, Dict, Any
 from src.presentation.middleware.auth import get_current_user
 from src.infrastructure.external.portfolio_data import portfolio_service
 from src.infrastructure.external.portfolio_data_sources import enhanced_portfolio_service
-from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.infrastructure.database.base import get_db
 from src.infrastructure.database.repositories.recommendation_repository import RecommendationRepository
 from src.infrastructure.database.repositories.analysis_repository import AnalysisRepository
@@ -380,7 +380,7 @@ async def get_trading_signals(
     result = await db.execute(query)
     rows = result.all()
     
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     signals = []
     
     for rec, stock in rows:

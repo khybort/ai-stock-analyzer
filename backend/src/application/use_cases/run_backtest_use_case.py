@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from src.domain.entities.backtest import BacktestRequest, BacktestResult
 
 if TYPE_CHECKING:
-    from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+    from src.domain.repositories.stock_data_client import IStockDataClient
     from src.infrastructure.external.backtesting_service import BacktestingService
 
 logger = logging.getLogger(__name__)
@@ -47,10 +47,10 @@ class RunBacktestUseCase:
 
     def __init__(
         self,
-        yahoo_client: "YahooFinanceClient",
+        stock_data_client: "IStockDataClient",
         backtesting_service: "BacktestingService",
     ) -> None:
-        self._yahoo = yahoo_client
+        self._yahoo = stock_data_client
         self._svc = backtesting_service
 
     async def execute(self, request: BacktestRequest) -> BacktestResult:

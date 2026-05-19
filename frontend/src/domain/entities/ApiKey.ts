@@ -3,10 +3,9 @@
  * Clean Architecture - Domain Layer
  */
 export enum LLMProvider {
-  OPENAI = 'openai',
   ANTHROPIC = 'anthropic',
+  OPENAI = 'openai',
   GEMINI = 'gemini',
-  LOCAL = 'local',
 }
 
 export interface UserAPIKey {

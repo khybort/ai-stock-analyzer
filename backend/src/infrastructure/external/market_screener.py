@@ -254,10 +254,10 @@ class MarketScreener:
         
         # Apply technical indicator filters if provided
         if rsi_min is not None or rsi_max is not None or macd_signal or trend_direction:
-            from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+            from src.infrastructure.external.stock_data_factory import get_stock_data_client
             from src.infrastructure.services.technical_analysis import TechnicalAnalysisService
             
-            yahoo_client = YahooFinanceClient()
+            yahoo_client = get_stock_data_client()
             tech_filtered = []
             
             for stock in filtered if filtered else unique_stocks:

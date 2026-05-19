@@ -2,7 +2,7 @@
 from typing import List, Dict, Any, Set
 from datetime import datetime, timedelta
 import asyncio
-from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.infrastructure.cache.redis_cache import cache
 from src.infrastructure.messaging.kafka_producer import kafka_producer
@@ -17,7 +17,7 @@ class RealTimeStockService:
     """Service for real-time stock data updates"""
     
     def __init__(self):
-        self._yahoo_client = YahooFinanceClient()
+        self._yahoo_client = get_stock_data_client()
         self._tracked_symbols: Set[str] = set()
         self._update_interval = 20  # 20 seconds for more frequent updates
         self._running = False

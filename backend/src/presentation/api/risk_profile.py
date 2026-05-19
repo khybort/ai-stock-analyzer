@@ -335,12 +335,12 @@ Based on EXACTLY this profile, provide:
 Respond in JSON format with keys: risk_score, risk_category, recommendation, portfolio_allocation
 """
     
-    # Get user's API key for AI
+    # Get user's API key for AI (default: system Anthropic key)
     api_key_repo = UserAPIKeyRepository(db)
-    provider = LLMProvider.LOCAL
+    provider = LLMProvider.ANTHROPIC
     api_key = None
-    
-    for p in [LLMProvider.GEMINI, LLMProvider.OPENAI, LLMProvider.ANTHROPIC]:
+
+    for p in [LLMProvider.ANTHROPIC, LLMProvider.OPENAI, LLMProvider.GEMINI]:
         key = await api_key_repo.get_by_user_and_provider(user_id, p)
         if key:
             provider = p

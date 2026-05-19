@@ -90,7 +90,7 @@ export default function StocksPage() {
         return results.map((s) => ({ symbol: s.symbol, name: s.name, sector: s.sector }));
       }
       try {
-        const res = await apiClient.instance.get('/market-screener/discover', {
+        const res = await apiClient.instance.get('/market/discover', {
           params: { limit: 20, sector: sector === 'All sectors' ? undefined : sector.toLowerCase() },
         });
         const list = (res.data?.stocks ?? res.data?.results ?? []) as Array<Record<string, unknown>>;

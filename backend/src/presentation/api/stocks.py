@@ -15,7 +15,7 @@ from src.application.dtos.stock import (
     StockListResponse,
 )
 from src.presentation.middleware.auth import get_current_user
-from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.infrastructure.cache.redis_cache import cache
 import statistics
 
@@ -40,25 +40,33 @@ async def search_stocks(
         pass  # Cache unavailable, continue without it
     
     # Search from Yahoo Finance
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     search_results = await yahoo_client.search_stocks(q, limit)
     
     # Convert to Stock entities and save to database
     stock_repo = StockRepository(db)
     stocks = []
+    from src.domain.value_objects.symbol import Symbol
     for result in search_results:
-        from src.domain.value_objects.symbol import Symbol
-        symbol_obj = Symbol(result['symbol'])
-        
-        # Check if stock exists in database
-        existing_stock = await stock_repo.get_by_symbol(symbol_obj)
-        if existing_stock:
-            stocks.append(existing_stock)
-        else:
-            # Create new stock
-            stock_entity = yahoo_client.to_stock_entity(result['symbol'], result)
-            new_stock = await stock_repo.create(stock_entity)
-            stocks.append(new_stock)
+        try:
+            symbol_obj = Symbol(result['symbol'])
+        except ValueError:
+            # Skip symbols that don't match our pattern (e.g. unusual exotic
+            # tickers from international exchanges) rather than failing the
+            # whole search request.
+            continue
+
+        try:
+            existing_stock = await stock_repo.get_by_symbol(symbol_obj)
+            if existing_stock:
+                stocks.append(existing_stock)
+            else:
+                stock_entity = yahoo_client.to_stock_entity(result['symbol'], result)
+                new_stock = await stock_repo.create(stock_entity)
+                stocks.append(new_stock)
+        except Exception:
+            # Per-symbol DB issues shouldn't kill the whole response.
+            continue
     
     response = StockListResponse(
         stocks=[
@@ -131,7 +139,7 @@ async def get_stock_price(
         cached_price = None  # Cache unavailable, continue without it
     
     # Fetch from Yahoo Finance
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     price_data = await yahoo_client.get_current_price(symbol)
     
     if not price_data:
@@ -265,7 +273,7 @@ async def get_ai_prediction(
     except Exception:
         pass
 
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     quote = await yahoo_client.get_quote(symbol)
     if not quote:
         raise HTTPException(status_code=404, detail=f"Quote not available for {symbol}")
@@ -310,7 +318,7 @@ async def get_stock_history(
     except Exception:
         cached_data = None  # Cache unavailable, continue without it
     
-    yahoo_client = YahooFinanceClient()
+    yahoo_client = get_stock_data_client()
     history = await yahoo_client.get_historical_data(symbol, period, interval)
     
     if not history:

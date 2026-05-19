@@ -9,6 +9,7 @@ import { Button } from '@/design-system/primitives/Button';
 import Link from 'next/link';
 import { useAuthStore } from '@/application/stores/authStore';
 import { UserRole } from '@/domain/entities/User';
+import StockSearchAutocomplete from '@/presentation/components/common/StockSearchAutocomplete';
 
 interface MainLayoutProps {
   children: ReactNode;
@@ -55,6 +56,12 @@ export default function MainLayout({ children }: MainLayoutProps) {
               isPremium,
             }
           : undefined
+      }
+      searchSlot={
+        <StockSearchAutocomplete
+          placeholder="Search stocks…"
+          onSelect={(stock) => router.push(`/stocks/${stock.symbol}`)}
+        />
       }
       liveStatus={{ label: 'Precision Core', sublabel: 'V4.2 Active' }}
       bottomActions={

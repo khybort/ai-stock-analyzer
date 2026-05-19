@@ -1,17 +1,23 @@
-"""Yahoo Finance API client - HTTP-based for reliability"""
+"""Yahoo Finance — direct HTTP implementation with manual crumb auth.
+
+One of two `IStockDataClient` implementations. Native asyncio, no thread
+offload. For most cases prefer `YFinanceClient` (more robust against Yahoo's
+periodic API changes).
+"""
 import aiohttp
 import asyncio
 from typing import Optional, Dict, Any, List
 from datetime import datetime, timedelta
 from decimal import Decimal
 from src.domain.entities.stock import Stock, StockPrice
+from src.domain.repositories.stock_data_client import IStockDataClient
 import logging
 
 logger = logging.getLogger(__name__)
 
 
-class YahooFinanceClient:
-    """Yahoo Finance API client - HTTP-based for reliability in Docker"""
+class YahooHTTPClient(IStockDataClient):
+    """Direct-HTTP Yahoo Finance client (aiohttp + crumb/cookie auth)."""
     
     # Multiple User-Agent strings to rotate
     USER_AGENTS = [
@@ -26,7 +32,19 @@ class YahooFinanceClient:
     SEARCH_URL = "https://query1.finance.yahoo.com/v1/finance/search"
     CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart"
     QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
-    
+
+    # Auth flow endpoints — needed to obtain `crumb` for /v7/finance/quote.
+    # Yahoo started enforcing this around 2024-05: requests without crumb+cookie
+    # return HTTP 401. See https://github.com/ranaroussi/yfinance for reference.
+    CONSENT_URL = "https://fc.yahoo.com"
+    CRUMB_URL = "https://query2.finance.yahoo.com/v1/test/getcrumb"
+
+    # Class-level shared auth state so a single warm-up is amortized across
+    # every YahooFinanceClient instance (FastAPI creates one per request).
+    _shared_cookie_jar: Optional[aiohttp.CookieJar] = None
+    _shared_crumb: Optional[str] = None
+    _auth_lock: Optional[asyncio.Lock] = None
+
     def __init__(self):
         self._cache_ttl = 60
         self._max_retries = 3
@@ -35,53 +53,134 @@ class YahooFinanceClient:
         self._last_request_time = {}  # Track last request time per endpoint
         self._request_count = {}  # Track request count per minute
         self._rate_limit_window = 60  # 1 minute window
-    
+
     def _get_headers(self) -> dict:
         return {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'application/json,text/html,*/*',
             'Accept-Language': 'en-US,en;q=0.9',
         }
-    
+
+    @classmethod
+    def _get_auth_lock(cls) -> asyncio.Lock:
+        if cls._auth_lock is None:
+            cls._auth_lock = asyncio.Lock()
+        return cls._auth_lock
+
+    async def _ensure_crumb(self, force_refresh: bool = False) -> Optional[str]:
+        """Fetch and cache the Yahoo Finance auth crumb.
+
+        Two-step flow:
+          1. GET fc.yahoo.com — sets consent cookies (A1, A3, A1S, GUC).
+          2. GET /v1/test/getcrumb with those cookies — returns crumb string.
+
+        Returns the crumb or None if the flow failed (we'll still try the
+        request crumb-less; some endpoints like v8/chart work without it).
+        """
+        cls = type(self)
+        if cls._shared_crumb and not force_refresh:
+            return cls._shared_crumb
+
+        async with self._get_auth_lock():
+            if cls._shared_crumb and not force_refresh:
+                return cls._shared_crumb
+
+            if cls._shared_cookie_jar is None or force_refresh:
+                cls._shared_cookie_jar = aiohttp.CookieJar(unsafe=True)
+
+            timeout = aiohttp.ClientTimeout(total=10)
+            try:
+                async with aiohttp.ClientSession(
+                    headers=self._get_headers(),
+                    cookie_jar=cls._shared_cookie_jar,
+                    timeout=timeout,
+                ) as session:
+                    # 1) consent cookies
+                    try:
+                        async with session.get(self.CONSENT_URL, allow_redirects=True) as resp:
+                            await resp.read()
+                    except Exception as e:
+                        logger.debug(f"Consent step warning: {e}")
+                    # 2) crumb
+                    async with session.get(self.CRUMB_URL) as resp:
+                        if resp.status == 200:
+                            crumb = (await resp.text()).strip()
+                            if crumb and len(crumb) < 64 and '<' not in crumb:
+                                cls._shared_crumb = crumb
+                                logger.info("Yahoo Finance crumb obtained")
+                                return crumb
+                        logger.warning(f"Crumb fetch failed: HTTP {resp.status}")
+            except Exception as e:
+                logger.warning(f"Crumb fetch error: {e}")
+
+        return None
+
+    def _needs_crumb(self, url: str) -> bool:
+        """v7/quote endpoint requires crumb+cookie since 2024."""
+        return "/v7/finance/quote" in url
+
     async def _http_get(self, url: str, params: dict = None) -> Optional[dict]:
-        """Make HTTP GET request with retry logic and rate limiting"""
+        """Make HTTP GET request with retry logic, rate limiting, and crumb auth."""
         endpoint = url.split('/')[-1]
         current_time = datetime.utcnow().timestamp()
-        
+
         # Rate limiting: check if we've made too many requests
         if endpoint in self._last_request_time:
             time_since_last = current_time - self._last_request_time[endpoint]
             if time_since_last < self._rate_limit_delay:
                 await asyncio.sleep(self._rate_limit_delay - time_since_last)
-        
+
         # Track request count
         if endpoint not in self._request_count:
             self._request_count[endpoint] = []
-        
+
         # Clean old requests (older than 1 minute)
         self._request_count[endpoint] = [
-            t for t in self._request_count[endpoint] 
+            t for t in self._request_count[endpoint]
             if current_time - t < self._rate_limit_window
         ]
-        
+
         # Check if we're hitting rate limits (max 60 requests per minute per endpoint)
         if len(self._request_count[endpoint]) >= 50:
             wait_time = self._rate_limit_window - (current_time - self._request_count[endpoint][0])
             if wait_time > 0:
                 logger.info(f"Rate limit approaching for {endpoint}, waiting {wait_time:.1f}s")
                 await asyncio.sleep(wait_time)
-        
+
+        cls = type(self)
+        request_params = dict(params or {})
+
+        # Inject crumb on endpoints that need it. _ensure_crumb seeds the shared
+        # cookie jar even when called from a session that doesn't need crumb.
+        if self._needs_crumb(url):
+            crumb = await self._ensure_crumb()
+            if crumb:
+                request_params['crumb'] = crumb
+
+        if cls._shared_cookie_jar is None:
+            cls._shared_cookie_jar = aiohttp.CookieJar(unsafe=True)
+
         for attempt in range(self._max_retries):
             try:
                 timeout = aiohttp.ClientTimeout(total=15)
-                async with aiohttp.ClientSession(headers=self._get_headers()) as session:
-                    async with session.get(url, params=params, timeout=timeout) as response:
+                async with aiohttp.ClientSession(
+                    headers=self._get_headers(),
+                    cookie_jar=cls._shared_cookie_jar,
+                ) as session:
+                    async with session.get(url, params=request_params, timeout=timeout) as response:
                         # Track successful request
                         self._last_request_time[endpoint] = datetime.utcnow().timestamp()
                         self._request_count[endpoint].append(current_time)
-                        
+
                         if response.status == 200:
                             return await response.json()
+                        elif response.status == 401 and self._needs_crumb(url):
+                            # Stale crumb — refresh and retry once.
+                            logger.info(f"401 for {endpoint}, refreshing crumb")
+                            new_crumb = await self._ensure_crumb(force_refresh=True)
+                            if new_crumb:
+                                request_params['crumb'] = new_crumb
+                            continue
                         elif response.status == 429:
                             # Rate limited - wait longer before retry
                             wait_time = self._retry_delay * (attempt + 2)
@@ -365,31 +464,5 @@ class YahooFinanceClient:
                     }
         
         return result
-    
-    def to_stock_entity(self, symbol: str, info: Dict[str, Any]) -> Stock:
-        """Convert Yahoo Finance info to Stock entity"""
-        return Stock(
-            id=None,
-            symbol=symbol.upper(),
-            name=info.get('name', ''),
-            exchange=info.get('exchange', ''),
-            sector=info.get('sector'),
-            industry=info.get('industry'),
-        )
-    
-    def to_stock_price_entity(
-        self,
-        stock_id: int,
-        price_data: Dict[str, Any],
-    ) -> StockPrice:
-        """Convert price data to StockPrice entity"""
-        return StockPrice(
-            stock_id=stock_id,
-            price=Decimal(str(price_data['price'])),
-            volume=price_data['volume'],
-            timestamp=price_data['timestamp'],
-            open_price=Decimal(str(price_data.get('open', price_data['price']))),
-            high_price=Decimal(str(price_data.get('high', price_data['price']))),
-            low_price=Decimal(str(price_data.get('low', price_data['price']))),
-            close_price=Decimal(str(price_data.get('close', price_data['price']))),
-        )
+
+    # to_stock_entity / to_stock_price_entity inherited from IStockDataClient

@@ -45,11 +45,16 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: Optional[str] = None
     ANTHROPIC_API_KEY: Optional[str] = None
     GEMINI_API_KEY: Optional[str] = None
-    LLM_PROVIDER: str = "local"  # local, openai, anthropic, gemini
-    LLM_MODEL: str = "llama2"  # Default local model
-    OLLAMA_BASE_URL: str = "http://localhost:11434"  # Ollama server URL
+    LLM_PROVIDER: str = "anthropic"  # openai, anthropic, gemini
+    LLM_MODEL: str = "claude-sonnet-4-6"  # Default Anthropic model
     ENCRYPTION_KEY: Optional[str] = None  # For encrypting user API keys
     
+    # Stock data provider — selects which IStockDataClient implementation
+    # to use. See infrastructure/external/stock_data_factory.py.
+    #   - "yfinance"    (default) maintained Python package, handles auth.
+    #   - "yahoo_http"            direct aiohttp + manual crumb auth.
+    STOCK_DATA_PROVIDER: str = "yfinance"
+
     # Yahoo Finance
     YAHOO_FETCH_INTERVAL: int = 60  # seconds
     
@@ -68,7 +73,25 @@ class Settings(BaseSettings):
     ALPHA_VANTAGE_API_KEY: Optional[str] = None  # Alpha Vantage API key
     POLYGON_API_KEY: Optional[str] = None  # Polygon.io API key
     QUANDL_API_KEY: Optional[str] = None  # Quandl/Nasdaq Data Link API key
-    
+
+    # News providers — structured headlines + sentiment for each tracked symbol.
+    # NEWS_PROVIDER selects the primary client; "disabled" turns the feature off.
+    NEWS_PROVIDER: str = "marketaux"  # marketaux | finnhub | disabled
+    MARKETAUX_API_KEY: Optional[str] = None
+    FINNHUB_API_KEY: Optional[str] = None
+    NEWS_MAX_ARTICLES_PER_STOCK: int = 10
+    NEWS_MAX_SYMBOLS_PER_RUN: int = 15
+    NEWS_RETENTION_DAYS: int = 30
+    NEWS_ANALYSIS_ENABLE_WEB_SEARCH: bool = True
+
+    # Brave Search — supplements the news provider with long-tail blogs/social
+    # results. Free tier: 1 req/sec, 2000/month — used only on-demand by default.
+    BRAVE_API_KEY: Optional[str] = None
+    BRAVE_SEARCH_ENABLED: bool = True
+    BRAVE_NEWS_FRESHNESS: str = "pd"  # pd=past day, pw=past week, pm=past month
+    BRAVE_RESULTS_PER_QUERY: int = 10
+    BRAVE_RATE_LIMIT_SEC: float = 1.1
+
     class Config:
         env_file = ".env"
         case_sensitive = True

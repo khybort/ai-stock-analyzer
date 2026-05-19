@@ -131,8 +131,8 @@ class DashboardRealtimeService:
         all_stock_ids = list(set(watchlist_stock_ids + analysis_stock_ids))[:10]
         
         # Get real-time prices for watched stocks
-        from src.infrastructure.external.yahoo_finance import YahooFinanceClient
-        yahoo_client = YahooFinanceClient()
+        from src.infrastructure.external.stock_data_factory import get_stock_data_client
+        yahoo_client = get_stock_data_client()
         
         for stock_id in all_stock_ids:
             stock = await self._stock_repository.get_by_id(stock_id)

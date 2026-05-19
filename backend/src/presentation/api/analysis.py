@@ -51,8 +51,8 @@ async def create_analysis(
             stock_id = stock.id
         else:
             # Create stock from Yahoo Finance data
-            from src.infrastructure.external.yahoo_finance import YahooFinanceClient
-            yf_client = YahooFinanceClient()
+            from src.infrastructure.external.stock_data_factory import get_stock_data_client
+            yf_client = get_stock_data_client()
             stock_info = await yf_client.get_stock_info(request.symbol.upper())
             if not stock_info:
                 raise HTTPException(
@@ -94,45 +94,34 @@ async def create_analysis(
     
     if request.provider:
         provider = LLMProvider(request.provider)
-        # If provider is specified, verify API key exists (unless LOCAL)
-        if provider != LLMProvider.LOCAL:
-            user_key = await api_key_repo.get_by_user_and_provider(user_id, provider)
-            if not user_key:
-                # If no API key found, try to find best available provider
-                logger.warning(f"User {user_id} requested {provider} but no active API key found. Finding best available provider...")
-                provider = None  # Will trigger fallback logic below
+        user_key = await api_key_repo.get_by_user_and_provider(user_id, provider)
+        if not user_key and provider != LLMProvider.ANTHROPIC:
+            # User picked OpenAI/Gemini but has no key. Fall through to fallback
+            # selection. Anthropic stays as-is since it can use the system key.
+            logger.warning(f"User {user_id} requested {provider} but no active API key found. Selecting best available...")
+            provider = None
     else:
-        # No provider specified - find best available provider
         provider = None
-    
-    # If provider not determined yet, find best available provider
+
     if not provider:
-        # Priority order: GEMINI > OPENAI > ANTHROPIC > LOCAL
+        # Priority order: ANTHROPIC (system key fallback) > OPENAI > GEMINI
         provider_priority = [
-            LLMProvider.GEMINI,
-            LLMProvider.OPENAI,
             LLMProvider.ANTHROPIC,
-            LLMProvider.LOCAL,
+            LLMProvider.OPENAI,
+            LLMProvider.GEMINI,
         ]
-        
+
         for preferred_provider in provider_priority:
-            if preferred_provider == LLMProvider.LOCAL:
-                # LOCAL is always available
-                provider = LLMProvider.LOCAL
+            user_key = await api_key_repo.get_by_user_and_provider(user_id, preferred_provider)
+            if user_key:
+                provider = preferred_provider
+                if not model_name and user_key.model_name:
+                    model_name = user_key.model_name
                 break
-            else:
-                # Check if user has active API key for this provider
-                user_key = await api_key_repo.get_by_user_and_provider(user_id, preferred_provider)
-                if user_key:
-                    provider = preferred_provider
-                    # Use the model from API key if no model_name specified
-                    if not model_name and user_key.model_name:
-                        model_name = user_key.model_name
-                    break
-        
-        # Fallback to LOCAL if nothing found (shouldn't happen, but safety check)
+
+        # System Anthropic key is always the safety net.
         if not provider:
-            provider = LLMProvider.LOCAL
+            provider = LLMProvider.ANTHROPIC
 
     # Rate limit check is done in use case, but we can also check here for early feedback
     if provider:

@@ -6,9 +6,8 @@ from enum import Enum
 
 class LLMProvider(str, Enum):
     """LLM provider types"""
-    LOCAL = "local"  # Our own LLaMA model
-    OPENAI = "openai"
     ANTHROPIC = "anthropic"
+    OPENAI = "openai"
     GEMINI = "gemini"
 
 

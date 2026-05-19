@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from src.infrastructure.database.repositories.stock_repository import StockRepository
 from src.application.use_cases.fetch_stock_data_use_case import FetchStockDataUseCase
-from src.infrastructure.external.yahoo_finance import YahooFinanceClient
+from src.infrastructure.external.stock_data_factory import get_stock_data_client
 from src.infrastructure.cache.redis_cache import cache
 from src.presentation.graphql.types.stock import StockType, StockPriceType
 from src.presentation.graphql.middleware.auth import authenticate_graphql_request
@@ -105,7 +105,7 @@ class StockResolver:
             )
         
         # Fetch from Yahoo Finance
-        yahoo_client = YahooFinanceClient()
+        yahoo_client = get_stock_data_client()
         price_data = await yahoo_client.get_current_price(symbol)
         
         if not price_data:
@@ -183,7 +183,7 @@ class StockResolver:
                 for item in cached_data
             ]
         
-        yahoo_client = YahooFinanceClient()
+        yahoo_client = get_stock_data_client()
         history = await yahoo_client.get_historical_data(symbol, period or "1mo", interval or "1d")
         
         if not history:

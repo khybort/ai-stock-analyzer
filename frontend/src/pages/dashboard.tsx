@@ -14,6 +14,7 @@ import MainLayout from '@/presentation/layouts/MainLayout';
 import { ApiClient } from '@/infrastructure/clients/ApiClient';
 import { AuthService } from '@/infrastructure/services/AuthService';
 import { MarketRepository } from '@/infrastructure/repositories/MarketRepository';
+import { NewsRepository } from '@/infrastructure/repositories/NewsRepository';
 import {
   AIInsightBlock,
   Badge,
@@ -46,6 +47,7 @@ const apiClient = new ApiClient(
   authService,
 );
 const marketRepo = new MarketRepository(apiClient);
+const newsRepo = new NewsRepository(apiClient);
 
 interface Signal {
   id: number;
@@ -116,6 +118,13 @@ export default function DashboardPage() {
       return [...map(strong), ...map(recent)].slice(0, 6);
     },
     refetchInterval: 30_000,
+  });
+
+  const { data: newsPulse, isLoading: newsPulseLoading } = useQuery({
+    queryKey: ['news', 'pulse', 24],
+    queryFn: () => newsRepo.getPulse(24, 4),
+    refetchInterval: 5 * 60_000,
+    retry: false,
   });
 
   const { data: watchlist, isLoading: watchlistLoading } = useQuery<WatchlistRow[]>({
@@ -351,6 +360,71 @@ export default function DashboardPage() {
                 icon="auto_awesome"
                 title="No signals yet"
                 description="Run an AI analysis or set up a schedule to start receiving signals."
+              />
+            )}
+          </Card>
+
+          <Card variant="glass" padded={false} className="p-md">
+            <div className="flex items-center justify-between mb-md">
+              <h3 className="text-headline-sm text-on-surface flex items-center gap-2">
+                <MaterialIcon name="newspaper" className="text-primary" /> News Pulse
+              </h3>
+              {newsPulse && (
+                <Badge
+                  tone={
+                    newsPulse.sentiment === 'bullish'
+                      ? 'success'
+                      : newsPulse.sentiment === 'bearish'
+                        ? 'danger'
+                        : 'neutral'
+                  }
+                  filled
+                >
+                  {newsPulse.sentiment.toUpperCase()}
+                </Badge>
+              )}
+            </div>
+            {newsPulseLoading ? (
+              <Skeleton className="h-32 w-full" />
+            ) : newsPulse && newsPulse.total > 0 ? (
+              <div className="flex flex-col gap-sm">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div>
+                    <p className="text-headline-sm font-bold text-price-up">{newsPulse.counts.positive}</p>
+                    <p className="text-label-md text-on-surface-variant">Positive</p>
+                  </div>
+                  <div>
+                    <p className="text-headline-sm font-bold text-on-surface">{newsPulse.counts.neutral}</p>
+                    <p className="text-label-md text-on-surface-variant">Neutral</p>
+                  </div>
+                  <div>
+                    <p className="text-headline-sm font-bold text-price-down">{newsPulse.counts.negative}</p>
+                    <p className="text-label-md text-on-surface-variant">Negative</p>
+                  </div>
+                </div>
+                {newsPulse.recentArticles.length > 0 && (
+                  <ul className="flex flex-col gap-2 pt-sm border-t border-outline-variant/40">
+                    {newsPulse.recentArticles.slice(0, 4).map((a) => (
+                      <li key={a.id}>
+                        <a
+                          href={a.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-body-sm text-on-surface hover:text-primary line-clamp-2"
+                          title={a.source}
+                        >
+                          {a.title}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : (
+              <EmptyState
+                icon="newspaper"
+                title="No news yet"
+                description="Add stocks to your watchlist — news will be fetched in the background."
               />
             )}
           </Card>

@@ -98,14 +98,14 @@ async def exception_handler(request: Request, exc: Exception):
     error_lower = error_message.lower()
     
     # LLM/Model errors
-    if any(keyword in error_lower for keyword in ["llm", "ollama", "model", "openai", "anthropic", "gemini"]):
+    if any(keyword in error_lower for keyword in ["llm", "model", "openai", "anthropic", "gemini"]):
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={
                 "error": "AI service unavailable",
                 "details": error_message,
                 "status_code": status.HTTP_503_SERVICE_UNAVAILABLE,
-                "hint": "Please configure an LLM API key in Settings, or install a model in Ollama.",
+                "hint": "Please configure an LLM API key in Settings, or verify the system ANTHROPIC_API_KEY is set.",
             },
         )
     

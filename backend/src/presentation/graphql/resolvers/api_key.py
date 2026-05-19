@@ -69,8 +69,7 @@ class APIKeyResolver:
         if existing:
             raise ValueError(f"API key already exists for provider {input.provider}")
         
-        # For local provider, no API key needed
-        api_key_value = input.api_key if input.provider != "local" else "local"
+        api_key_value = input.api_key
         
         api_key = UserAPIKey(
             id=None,

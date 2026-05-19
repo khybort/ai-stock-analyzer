@@ -5,11 +5,15 @@
 
 services:
   backend:
+    build:
+      target: dev
     volumes:
       - ./backend:/app
     command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
 
   celery-worker:
+    build:
+      target: dev
     volumes:
       - ./backend:/app
     command: >
@@ -19,6 +23,8 @@ services:
       celery -A src.infrastructure.scheduler.celery_app worker --loglevel=info
 
   celery-beat:
+    build:
+      target: dev
     volumes:
       - ./backend:/app
     command: >
@@ -38,9 +44,13 @@ services:
       - WATCHPACK_POLLING=true   # needed for hot reload across docker bind mounts on macOS
     volumes:
       - ./frontend:/app
-      - /app/node_modules
+      # Named volume so node_modules survives `up --force-recreate`. The
+      # entrypoint command below populates it on first start if empty.
+      - frontend_node_modules:/app/node_modules
       - /app/.next
-    command: npm run dev
+    # Auto-install if /app/node_modules is empty (e.g. after force-recreate
+    # wiped the named volume) — then start dev server with hot reload.
+    command: sh -c "[ -f /app/node_modules/.bin/next ] || npm install --no-fund --no-audit; npm run dev"
 
   caddy:
     # Caddyfile is already bind-mounted ro; on edits, run:
@@ -48,3 +58,6 @@ services:
     # (or restart the service). No code mount needed.
     environment:
       - PUBLIC_HOST=${PUBLIC_HOST:-stocks.localhost}
+
+volumes:
+  frontend_node_modules:

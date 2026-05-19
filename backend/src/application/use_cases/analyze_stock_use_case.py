@@ -91,53 +91,47 @@ class AnalyzeStockUseCase:
         if not stock:
             return
         
-        # Get user API key if needed
+        # Get user API key if available; otherwise fall back to system Anthropic key.
         api_key = None
-        if provider != LLMProvider.LOCAL and self._api_key_repository:
+        if self._api_key_repository:
             user_key = await self._api_key_repository.get_by_user_and_provider(
                 user_id=analysis.user_id,
                 provider=provider,
             )
             if user_key:
                 api_key = user_key.api_key
-                # Use model from API key if model_name not provided
                 if not model_name and user_key.model_name:
                     model_name = user_key.model_name
             else:
-                # No API key found for requested provider - fallback to best available
+                # No user key — try other providers user owns, then fall back to
+                # system-default Anthropic (uses settings.ANTHROPIC_API_KEY).
                 logger.warning(f"No API key found for provider {provider}. Finding fallback provider...")
-                # Try to find best available provider
                 provider_priority = [
-                    LLMProvider.GEMINI,
-                    LLMProvider.OPENAI,
                     LLMProvider.ANTHROPIC,
-                    LLMProvider.LOCAL,
+                    LLMProvider.OPENAI,
+                    LLMProvider.GEMINI,
                 ]
-                
+
                 fallback_provider = None
                 for preferred_provider in provider_priority:
-                    if preferred_provider == LLMProvider.LOCAL:
-                        fallback_provider = LLMProvider.LOCAL
+                    fallback_key = await self._api_key_repository.get_by_user_and_provider(
+                        user_id=analysis.user_id,
+                        provider=preferred_provider,
+                    )
+                    if fallback_key:
+                        fallback_provider = preferred_provider
+                        api_key = fallback_key.api_key
+                        if not model_name and fallback_key.model_name:
+                            model_name = fallback_key.model_name
                         break
-                    else:
-                        fallback_key = await self._api_key_repository.get_by_user_and_provider(
-                            user_id=analysis.user_id,
-                            provider=preferred_provider,
-                        )
-                        if fallback_key:
-                            fallback_provider = preferred_provider
-                            api_key = fallback_key.api_key
-                            if not model_name and fallback_key.model_name:
-                                model_name = fallback_key.model_name
-                            break
-                
+
                 if fallback_provider:
                     provider = fallback_provider
                     logger.info(f"Using fallback provider: {provider}")
                 else:
-                    # Last resort: use LOCAL
-                    provider = LLMProvider.LOCAL
-                    logger.info(f"No API keys found, using LOCAL provider")
+                    # Final fallback: Anthropic with system key (factory reads settings).
+                    provider = LLMProvider.ANTHROPIC
+                    logger.info("No user API keys — using system Anthropic key")
         
         # Mark as in progress
         analysis.mark_in_progress()

@@ -15,18 +15,16 @@ class LLMRateLimiter:
     
     # Provider-specific rate limits (requests per hour)
     PROVIDER_LIMITS = {
-        LLMProvider.OPENAI: 100,  # OpenAI has generous limits
         LLMProvider.ANTHROPIC: 50,  # Claude has stricter limits
+        LLMProvider.OPENAI: 100,  # OpenAI has generous limits
         LLMProvider.GEMINI: 60,  # Gemini free tier limits
-        LLMProvider.LOCAL: 1000,  # Local has no API limits, but we limit to prevent abuse
     }
-    
+
     # Per-user limits (separate from provider limits)
     USER_LIMITS = {
-        LLMProvider.OPENAI: 50,  # Per user per hour
         LLMProvider.ANTHROPIC: 30,
+        LLMProvider.OPENAI: 50,  # Per user per hour
         LLMProvider.GEMINI: 40,
-        LLMProvider.LOCAL: 500,
     }
     
     @classmethod
