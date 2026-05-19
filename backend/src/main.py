@@ -133,10 +133,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS middleware
+# CORS middleware. `allow_origin_regex` covers the dynamic Vercel preview
+# URLs (e.g. frontend-<hash>-khybort-9795s-projects.vercel.app) which can't
+# be enumerated in CORS_ORIGINS.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

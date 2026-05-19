@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     # API
     API_V1_PREFIX: str = "/api/v1"
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://localhost:8080"]
+    # Pattern for CORS preflight: matches any *.vercel.app subdomain so
+    # ephemeral preview deploys can call the API without redeploying the
+    # backend on every new deployment URL.
+    CORS_ORIGIN_REGEX: Optional[str] = r"https://([a-zA-Z0-9-]+\.)*vercel\.app"
 
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://user:password@localhost:5432/stock_analyzer"
