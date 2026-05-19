@@ -10,11 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.infrastructure.database.repositories.user_repository import UserRepository
 
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Get current user from JWT token"""
@@ -23,7 +23,10 @@ async def get_current_user(
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    
+
+    if credentials is None:
+        raise credentials_exception
+
     try:
         token = credentials.credentials
         payload = jwt.decode(
