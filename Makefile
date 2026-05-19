@@ -69,10 +69,20 @@ up: ## Start all services
 	done
 	@make health
 
-up-build: ## Build and start all services
+up-build: ## Build and start all services (dev mode — hot reload)
 	@echo "$(GREEN)Building and starting all services...$(RESET)"
 	$(DOCKER_COMPOSE) -f $(DOCKER_COMPOSE_FILE) up -d --build
 	@echo "$(GREEN)✓ Services built and started$(RESET)"
+	@make health
+
+up-prod: ## Start all services in production mode (no override, no hot reload)
+	@echo "$(GREEN)Starting in production mode...$(RESET)"
+	$(DOCKER_COMPOSE) -f $(DOCKER_COMPOSE_FILE) up -d
+	@make health
+
+up-build-prod: ## Build and start in production mode
+	@echo "$(GREEN)Building and starting in production mode...$(RESET)"
+	$(DOCKER_COMPOSE) -f $(DOCKER_COMPOSE_FILE) up -d --build
 	@make health
 
 down: ## Stop all services

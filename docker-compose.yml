@@ -84,9 +84,7 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
       - LOKI_URL=http://loki:3100
-    volumes:
-      - ./backend:/app
-    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
@@ -115,8 +113,6 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
       - LOKI_URL=http://loki:3100
-    volumes:
-      - ./backend:/app
     command: celery -A src.infrastructure.scheduler.celery_app worker --loglevel=info
     networks:
       - app-network
@@ -143,8 +139,6 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
       - LOKI_URL=http://loki:3100
-    volumes:
-      - ./backend:/app
     command: celery -A src.infrastructure.scheduler.celery_app beat --loglevel=info
     networks:
       - app-network

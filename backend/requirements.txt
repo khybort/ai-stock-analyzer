@@ -76,3 +76,6 @@ flake8==6.1.0
 mypy==1.7.1
 isort==5.12.0
 
+
+# Dev hot-reload helper for celery (watchmedo)
+watchdog==4.0.0

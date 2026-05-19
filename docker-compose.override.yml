@@ -1,0 +1,50 @@
+# Development overrides. Auto-merged by `docker compose up`.
+# Adds hot-reload + source bind-mounts. Bypass for prod with:
+#   docker compose -f docker-compose.yml up -d
+# or `make up-prod`.
+
+services:
+  backend:
+    volumes:
+      - ./backend:/app
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+
+  celery-worker:
+    volumes:
+      - ./backend:/app
+    command: >
+      watchmedo auto-restart
+      --directory=/app/src --pattern='*.py' --recursive
+      --signal SIGTERM --
+      celery -A src.infrastructure.scheduler.celery_app worker --loglevel=info
+
+  celery-beat:
+    volumes:
+      - ./backend:/app
+    command: >
+      watchmedo auto-restart
+      --directory=/app/src --pattern='*.py' --recursive
+      --signal SIGTERM --
+      celery -A src.infrastructure.scheduler.celery_app beat --loglevel=info
+
+  frontend:
+    build:
+      target: dev
+    # No NEXT_PUBLIC_* build args here — `next dev` reads them from runtime env.
+    environment:
+      - NEXT_PUBLIC_API_URL=${PUBLIC_URL:-https://localhost}
+      - NEXT_PUBLIC_WS_URL=${PUBLIC_WS_URL:-wss://localhost}
+      - NODE_ENV=development
+      - WATCHPACK_POLLING=true   # needed for hot reload across docker bind mounts on macOS
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    command: npm run dev
+
+  caddy:
+    # Caddyfile is already bind-mounted ro; on edits, run:
+    #   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+    # (or restart the service). No code mount needed.
+    environment:
+      - PUBLIC_HOST=${PUBLIC_HOST:-stocks.localhost}

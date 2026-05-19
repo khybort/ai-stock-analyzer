@@ -49,9 +49,9 @@ export class ApiClient {
         if (error.response?.status === 401 && !originalRequest._retry) {
           originalRequest._retry = true;
 
-          try {
-            const refreshToken = await this.authService.getRefreshToken();
-            if (refreshToken) {
+          const refreshToken = await this.authService.getRefreshToken();
+          if (refreshToken) {
+            try {
               const response = await axios.post(`${this.client.defaults.baseURL}/auth/refresh`, {
                 refresh_token: refreshToken,
               });
@@ -65,11 +65,20 @@ export class ApiClient {
 
               originalRequest.headers.Authorization = `Bearer ${access_token}`;
               return this.client(originalRequest);
+            } catch (refreshError) {
+              // Refresh failed → session is gone, kick to login.
+              await this.authService.clearTokens();
+              if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+                window.location.href = '/login';
+              }
+              return Promise.reject(refreshError);
             }
-          } catch (refreshError) {
-            await this.authService.clearTokens();
+          }
+
+          // No refresh token to try — treat as logged out.
+          await this.authService.clearTokens();
+          if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
             window.location.href = '/login';
-            return Promise.reject(refreshError);
           }
         }
 
