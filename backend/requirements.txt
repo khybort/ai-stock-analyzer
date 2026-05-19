@@ -45,7 +45,11 @@ backtesting==0.3.3
 # LLM Integration
 openai==1.51.0
 anthropic==0.39.0
-google-generativeai==0.3.2
+# google-generativeai is intentionally NOT pinned here — its protobuf<5
+# constraint conflicts with prometheus-remote-writer (needs protobuf>=6.31
+# via grpcio-tools). gemini_client.py imports it lazily and raises a clear
+# error if the optional package isn't installed. To enable Gemini: install
+# `google-generativeai` in an isolated env, or migrate to `google-genai`.
 
 # Encryption for API keys
 cryptography==41.0.7

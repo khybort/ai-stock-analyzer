@@ -1,12 +1,36 @@
-"""Google Gemini LLM client"""
+"""Google Gemini LLM client.
+
+The legacy ``google-generativeai`` SDK conflicts with
+``prometheus-remote-writer`` over protobuf versions, so it's not pinned in
+``requirements.txt``. The import is therefore done lazily inside the class
+methods — if the package isn't installed the rest of the LLM stack
+(Anthropic + OpenAI) still works, and Gemini calls raise a clear error.
+
+To re-enable Gemini in production:
+    pip install google-generativeai
+or migrate this client to the new ``google-genai`` SDK (different API).
+"""
 import logging
 from typing import Any, Dict, List, Optional
-
-import google.generativeai as genai
 
 from src.infrastructure.observability.llm_metrics import llm_call_timer
 
 logger = logging.getLogger(__name__)
+
+
+def _genai():
+    """Import google.generativeai lazily; raise a friendly error if missing."""
+    try:
+        import google.generativeai as genai
+
+        return genai
+    except ImportError as e:
+        raise RuntimeError(
+            "Gemini provider requires the optional `google-generativeai` "
+            "package. Install it with `pip install google-generativeai` (note: "
+            "protobuf conflicts with prometheus-remote-writer, so keep them in "
+            "isolated environments)."
+        ) from e
 
 
 class GeminiClient:
@@ -24,6 +48,7 @@ class GeminiClient:
         - supported_generation_methods: Available methods
         """
         try:
+            genai = _genai()
             genai.configure(api_key=api_key)
             models = genai.list_models()
 
@@ -72,6 +97,7 @@ class GeminiClient:
             ]
 
     def __init__(self, api_key: str, model_name: str = "gemini-1.5-flash"):
+        genai = _genai()
         genai.configure(api_key=api_key)
         self.model_name = model_name
         try:

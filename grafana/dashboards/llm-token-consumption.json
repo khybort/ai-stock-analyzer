@@ -90,7 +90,7 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
-          "expr": "sum(increase(llm_calls_total{provider=~\"$provider\", operation=~\"$operation\", status=\"error\"}[$__range])) / clamp_min(sum(increase(llm_calls_total{provider=~\"$provider\", operation=~\"$operation\"}[$__range])), 1)",
+          "expr": "(sum(increase(llm_calls_total{provider=~\"$provider\", operation=~\"$operation\", status=\"error\"}[$__range])) or vector(0)) / clamp_min(sum(increase(llm_calls_total{provider=~\"$provider\", operation=~\"$operation\"}[$__range])), 1)",
           "refId": "A",
           "legendFormat": "error_ratio"
         }

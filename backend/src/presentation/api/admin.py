@@ -228,9 +228,7 @@ async def get_system_stats(
     # user-initiated rate limiter.
     llm_usage: dict = {}
     try:
-        from src.infrastructure.observability.prometheus_query import (
-            get_llm_usage_summary,
-        )
+        from src.infrastructure.observability.prometheus_query import get_llm_usage_summary
 
         llm_usage = await get_llm_usage_summary(window=window)
     except Exception as e:

@@ -37,6 +37,61 @@ interface Transaction {
   createdAt: string;
 }
 
+interface Position {
+  id: number;
+  stockSymbol: string;
+  stockName: string;
+  shares: number;
+  averageCost: number;
+  currentPrice: number | null;
+  currentValue: number | null;
+  unrealizedPnl: number | null;
+  unrealizedPnlPercent: number | null;
+}
+
+function transformPosition(data: any): Position {
+  return {
+    id: data.id,
+    stockSymbol: data.stock_symbol,
+    stockName: data.stock_name,
+    shares: parseFloat(data.shares),
+    averageCost: parseFloat(data.average_cost),
+    currentPrice: data.current_price != null ? parseFloat(data.current_price) : null,
+    currentValue: data.current_value != null ? parseFloat(data.current_value) : null,
+    unrealizedPnl: data.unrealized_pnl != null ? parseFloat(data.unrealized_pnl) : null,
+    unrealizedPnlPercent:
+      data.unrealized_pnl_percent != null ? parseFloat(data.unrealized_pnl_percent) : null,
+  };
+}
+
+interface PortfolioSummary {
+  totalValue: number;
+  cashBalance: number;
+  positionsValue: number;
+  totalPnl: number;
+  totalPnlPercent: number;
+  dailyPnl: number;
+  dailyPnlPercent: number;
+  positionsCount: number;
+  winningPositions: number;
+  losingPositions: number;
+}
+
+function transformPortfolioSummary(data: any): PortfolioSummary {
+  return {
+    totalValue: parseFloat(data.total_value || '0'),
+    cashBalance: parseFloat(data.cash_balance || '0'),
+    positionsValue: parseFloat(data.positions_value || '0'),
+    totalPnl: parseFloat(data.total_pnl || '0'),
+    totalPnlPercent: parseFloat(data.total_pnl_percent || '0'),
+    dailyPnl: parseFloat(data.daily_pnl || '0'),
+    dailyPnlPercent: parseFloat(data.daily_pnl_percent || '0'),
+    positionsCount: Number(data.positions_count || 0),
+    winningPositions: Number(data.winning_positions || 0),
+    losingPositions: Number(data.losing_positions || 0),
+  };
+}
+
 function transformTransaction(data: any): Transaction {
   return {
     id: data.id,
@@ -76,6 +131,7 @@ export default function WalletPage() {
         isAdmin: response.data.is_admin || false,
       };
     },
+    refetchInterval: 30_000,
   });
 
   // Fetch transactions
@@ -85,15 +141,44 @@ export default function WalletPage() {
       const response = await apiClient.instance.get('/wallet/transactions?limit=50');
       return response.data.map(transformTransaction);
     },
+    refetchInterval: 30_000,
   });
 
-  // Fetch positions for selling
-  const { data: positions } = useQuery({
+  // Fetch positions — used both for the sell dropdown AND the positions
+  // table on the main wallet view. Polls every 15s so current_price /
+  // unrealized P/L stay fresh while the page is open.
+  const { data: positions } = useQuery<Position[]>({
     queryKey: ['positions'],
     queryFn: async () => {
       const response = await apiClient.instance.get('/wallet/positions');
-      return response.data;
+      return response.data.map(transformPosition);
     },
+    refetchInterval: 15_000,
+  });
+
+  // Portfolio-wide P/L (cash + positions, daily/total). Same 15s cadence so
+  // the headline card stays consistent with the positions table.
+  const { data: portfolio } = useQuery<PortfolioSummary>({
+    queryKey: ['portfolio', 'summary'],
+    queryFn: async () => {
+      const response = await apiClient.instance.get('/wallet/portfolio/summary');
+      return transformPortfolioSummary(response.data);
+    },
+    refetchInterval: 15_000,
+  });
+
+  // For the BUY trade modal we need a live price for the selected symbol so
+  // we can show the Estimated total before the user submits. Disabled when
+  // the modal is closed or no stock is selected.
+  const buyPriceQuery = useQuery<number | null>({
+    queryKey: ['stock', 'price', selectedStock?.symbol],
+    enabled: showTradeModal && tradeMode === 'buy' && Boolean(selectedStock?.symbol),
+    queryFn: async () => {
+      const response = await apiClient.instance.get(`/stocks/${selectedStock.symbol}/price`);
+      const raw = response.data?.price ?? response.data?.current_price ?? null;
+      return raw != null ? Number(raw) : null;
+    },
+    refetchInterval: showTradeModal && tradeMode === 'buy' ? 10_000 : false,
   });
 
   // Buy mutation
@@ -165,6 +250,44 @@ export default function WalletPage() {
     setShares('');
   };
 
+  // For the SELL flow we resolve the active position so we can cap shares
+  // at the holding and show the "ALL" shortcut. For BUY there is no
+  // position yet so this is null.
+  const selectedPosition =
+    selectedStock && tradeMode === 'sell'
+      ? (positions ?? []).find((p) => p.stockSymbol === selectedStock.symbol) ?? null
+      : null;
+
+  // Current price for the Estimated Total preview. Sell uses the position
+  // row (already fetched with the positions list), buy hits a dedicated
+  // /stocks/{symbol}/price query that only runs while the modal is open.
+  const livePrice: number | null =
+    tradeMode === 'sell'
+      ? selectedPosition?.currentPrice ?? null
+      : (buyPriceQuery.data ?? null);
+
+  const sharesNum = parseFloat(shares);
+  const validShares = !isNaN(sharesNum) && sharesNum > 0;
+  const estimatedTotal = validShares && livePrice != null ? sharesNum * livePrice : null;
+
+  // Hard caps for the shares input.
+  const exceedsHolding =
+    tradeMode === 'sell' && selectedPosition != null && validShares && sharesNum > selectedPosition.shares;
+  const insufficientBalance =
+    tradeMode === 'buy' &&
+    estimatedTotal != null &&
+    wallet != null &&
+    estimatedTotal > wallet.balance;
+
+  const submitDisabled =
+    !selectedStock ||
+    !shares ||
+    !validShares ||
+    exceedsHolding ||
+    insufficientBalance ||
+    buyMutation.isPending ||
+    sellMutation.isPending;
+
   const handleDeposit = () => {
     const amount = parseFloat(depositAmount);
     if (isNaN(amount) || amount <= 0) {
@@ -183,10 +306,20 @@ export default function WalletPage() {
       notificationService.error('Please select a stock and enter shares');
       return;
     }
-
-    const sharesNum = parseFloat(shares);
-    if (isNaN(sharesNum) || sharesNum <= 0) {
+    if (!validShares) {
       notificationService.error('Please enter a valid number of shares');
+      return;
+    }
+    if (exceedsHolding && selectedPosition) {
+      notificationService.error(
+        `You only hold ${selectedPosition.shares} shares of ${selectedPosition.stockSymbol}.`,
+      );
+      return;
+    }
+    if (insufficientBalance && wallet) {
+      notificationService.error(
+        `Estimated cost exceeds your balance of ${formatCurrency(wallet.balance)}.`,
+      );
       return;
     }
 
@@ -335,6 +468,167 @@ export default function WalletPage() {
             </div>
           </div>
 
+          {/* Portfolio Performance — live P/L across all open positions */}
+          <div className="bg-slate-800/50 rounded-xl border border-slate-700/50 p-6 mb-8">
+            <div className="flex items-baseline justify-between mb-4">
+              <h2 className="text-xl font-semibold text-white">Portfolio Performance</h2>
+              <span className="text-xs text-slate-500">Live · refreshes every 15s</span>
+            </div>
+            {portfolio ? (
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                <div className="bg-slate-700/30 rounded-lg p-4">
+                  <p className="text-slate-400 text-xs uppercase">Total Value</p>
+                  <p className="text-2xl font-bold text-white font-mono">
+                    {formatCurrency(portfolio.totalValue)}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Cash {formatCurrency(portfolio.cashBalance)} · Positions{' '}
+                    {formatCurrency(portfolio.positionsValue)}
+                  </p>
+                </div>
+                <div className="bg-slate-700/30 rounded-lg p-4">
+                  <p className="text-slate-400 text-xs uppercase">Unrealized P/L</p>
+                  <p
+                    className={`text-2xl font-bold font-mono ${
+                      portfolio.totalPnl >= 0 ? 'text-emerald-400' : 'text-red-400'
+                    }`}
+                  >
+                    {portfolio.totalPnl >= 0 ? '+' : ''}
+                    {formatCurrency(portfolio.totalPnl)}
+                  </p>
+                  <p
+                    className={`text-xs mt-1 ${
+                      portfolio.totalPnlPercent >= 0 ? 'text-emerald-400/80' : 'text-red-400/80'
+                    }`}
+                  >
+                    {portfolio.totalPnlPercent >= 0 ? '+' : ''}
+                    {portfolio.totalPnlPercent.toFixed(2)}%
+                  </p>
+                </div>
+                <div className="bg-slate-700/30 rounded-lg p-4">
+                  <p className="text-slate-400 text-xs uppercase">Today</p>
+                  <p
+                    className={`text-2xl font-bold font-mono ${
+                      portfolio.dailyPnl >= 0 ? 'text-emerald-400' : 'text-red-400'
+                    }`}
+                  >
+                    {portfolio.dailyPnl >= 0 ? '+' : ''}
+                    {formatCurrency(portfolio.dailyPnl)}
+                  </p>
+                  <p
+                    className={`text-xs mt-1 ${
+                      portfolio.dailyPnlPercent >= 0 ? 'text-emerald-400/80' : 'text-red-400/80'
+                    }`}
+                  >
+                    {portfolio.dailyPnlPercent >= 0 ? '+' : ''}
+                    {portfolio.dailyPnlPercent.toFixed(2)}%
+                  </p>
+                </div>
+                <div className="bg-slate-700/30 rounded-lg p-4">
+                  <p className="text-slate-400 text-xs uppercase">Positions</p>
+                  <p className="text-2xl font-bold text-white font-mono">
+                    {portfolio.positionsCount}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    <span className="text-emerald-400">{portfolio.winningPositions}↑</span>{' '}
+                    <span className="text-red-400">{portfolio.losingPositions}↓</span>
+                  </p>
+                </div>
+                <div className="bg-slate-700/30 rounded-lg p-4">
+                  <p className="text-slate-400 text-xs uppercase">Cash Ratio</p>
+                  <p className="text-2xl font-bold text-white font-mono">
+                    {portfolio.totalValue > 0
+                      ? ((portfolio.cashBalance / portfolio.totalValue) * 100).toFixed(0)
+                      : '0'}
+                    %
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">of total value</p>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <Skeleton key={i} className="h-24 w-full bg-slate-700" />
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* My Positions — per-stock P/L */}
+          <div className="bg-slate-800/50 rounded-xl border border-slate-700/50 overflow-hidden mb-8">
+            <div className="p-6 border-b border-slate-700/50 flex items-baseline justify-between">
+              <h2 className="text-xl font-semibold text-white">My Positions</h2>
+              <span className="text-xs text-slate-500">
+                {positions?.length ? `${positions.length} open` : ''}
+              </span>
+            </div>
+            {positions && positions.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-700/30 text-slate-300">
+                    <tr>
+                      <th className="px-4 py-3 text-left">Symbol</th>
+                      <th className="px-4 py-3 text-right">Shares</th>
+                      <th className="px-4 py-3 text-right">Avg Cost</th>
+                      <th className="px-4 py-3 text-right">Current Price</th>
+                      <th className="px-4 py-3 text-right">Market Value</th>
+                      <th className="px-4 py-3 text-right">P/L</th>
+                      <th className="px-4 py-3 text-right">%</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {positions.map((pos) => {
+                      const pnl = pos.unrealizedPnl ?? 0;
+                      const pnlPct = pos.unrealizedPnlPercent ?? 0;
+                      const tone = pnl >= 0 ? 'text-emerald-400' : 'text-red-400';
+                      return (
+                        <tr
+                          key={pos.id}
+                          className="border-t border-slate-700/40 hover:bg-slate-700/20 cursor-pointer transition-colors"
+                          onClick={() => router.push(`/stocks/${pos.stockSymbol}`)}
+                        >
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-indigo-400">{pos.stockSymbol}</div>
+                            <div className="text-xs text-slate-500">{pos.stockName}</div>
+                          </td>
+                          <td className="px-4 py-3 text-right text-white font-mono">
+                            {pos.shares.toLocaleString()}
+                          </td>
+                          <td className="px-4 py-3 text-right text-slate-300 font-mono">
+                            {formatCurrency(pos.averageCost)}
+                          </td>
+                          <td className="px-4 py-3 text-right text-slate-200 font-mono">
+                            {pos.currentPrice != null ? formatCurrency(pos.currentPrice) : '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right text-white font-mono">
+                            {pos.currentValue != null ? formatCurrency(pos.currentValue) : '—'}
+                          </td>
+                          <td className={`px-4 py-3 text-right font-mono font-semibold ${tone}`}>
+                            {pos.unrealizedPnl != null
+                              ? `${pnl >= 0 ? '+' : ''}${formatCurrency(pnl)}`
+                              : '—'}
+                          </td>
+                          <td className={`px-4 py-3 text-right font-mono ${tone}`}>
+                            {pos.unrealizedPnlPercent != null
+                              ? `${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%`
+                              : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="p-12 text-center">
+                <p className="text-slate-400">No open positions yet.</p>
+                <p className="text-xs text-slate-500 mt-2">
+                  Buy a stock to start building your portfolio.
+                </p>
+              </div>
+            )}
+          </div>
+
           {/* Transaction History */}
           <div className="bg-slate-800/50 rounded-xl border border-slate-700/50 overflow-hidden">
             <div className="p-6 border-b border-slate-700/50">
@@ -432,24 +726,34 @@ export default function WalletPage() {
               <label className="block text-sm text-slate-400 mb-2">Select Stock</label>
               {tradeMode === 'buy' ? (
                 <StockSearchAutocomplete
-                  onSelect={(stock) => setSelectedStock(stock)}
+                  onSelect={(stock) => {
+                    setSelectedStock(stock);
+                    setShares('');
+                  }}
                   placeholder="Search for a stock..."
                 />
               ) : (
                 <select
                   value={selectedStock?.symbol || ''}
                   onChange={(e) => {
-                    const pos = positions?.find((p: any) => p.stock_symbol === e.target.value);
+                    const pos = (positions ?? []).find((p) => p.stockSymbol === e.target.value);
                     if (pos) {
-                      setSelectedStock({ symbol: pos.stock_symbol, name: pos.stock_name });
+                      setSelectedStock({ symbol: pos.stockSymbol, name: pos.stockName });
+                      setShares('');
+                    } else {
+                      setSelectedStock(null);
                     }
                   }}
                   className="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-white focus:outline-none focus:border-indigo-500"
                 >
-                  <option value="">Select a position to sell</option>
-                  {positions?.map((pos: any) => (
-                    <option key={pos.id} value={pos.stock_symbol}>
-                      {pos.stock_symbol} - {pos.shares} shares
+                  <option value="">
+                    {positions && positions.length === 0
+                      ? 'No positions to sell'
+                      : 'Select a position to sell'}
+                  </option>
+                  {(positions ?? []).map((pos) => (
+                    <option key={pos.id} value={pos.stockSymbol}>
+                      {pos.stockSymbol} — {pos.shares} shares
                     </option>
                   ))}
                 </select>
@@ -457,28 +761,125 @@ export default function WalletPage() {
             </div>
 
             {selectedStock && (
-              <div className="bg-slate-700/50 rounded-lg p-4 mb-4">
-                <p className="font-semibold text-white">{selectedStock.symbol}</p>
-                <p className="text-sm text-slate-400">{selectedStock.name}</p>
+              <div className="bg-slate-700/50 rounded-lg p-4 mb-4 flex items-baseline justify-between">
+                <div>
+                  <p className="font-semibold text-white">{selectedStock.symbol}</p>
+                  <p className="text-sm text-slate-400">{selectedStock.name}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs text-slate-500">Current price</p>
+                  <p className="text-sm font-mono text-white">
+                    {livePrice != null
+                      ? formatCurrency(livePrice)
+                      : tradeMode === 'buy' && buyPriceQuery.isLoading
+                        ? '…'
+                        : '—'}
+                  </p>
+                </div>
               </div>
             )}
 
             {/* Shares Input */}
-            <div className="mb-6">
-              <label className="block text-sm text-slate-400 mb-2">Number of Shares</label>
+            <div className="mb-4">
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-sm text-slate-400">Number of Shares</label>
+                {tradeMode === 'sell' && selectedPosition && (
+                  <button
+                    type="button"
+                    onClick={() => setShares(String(selectedPosition.shares))}
+                    className="text-xs text-indigo-400 hover:text-indigo-300 font-semibold"
+                  >
+                    ALL ({selectedPosition.shares})
+                  </button>
+                )}
+              </div>
               <input
                 type="number"
+                min={0}
+                step={tradeMode === 'sell' ? 1 : 0.01}
+                max={tradeMode === 'sell' && selectedPosition ? selectedPosition.shares : undefined}
                 value={shares}
-                onChange={(e) => setShares(e.target.value)}
-                placeholder="100"
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-white text-xl font-mono focus:outline-none focus:border-indigo-500"
+                disabled={!selectedStock}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === '') {
+                    setShares('');
+                    return;
+                  }
+                  const n = parseFloat(raw);
+                  if (
+                    tradeMode === 'sell' &&
+                    selectedPosition &&
+                    !isNaN(n) &&
+                    n > selectedPosition.shares
+                  ) {
+                    setShares(String(selectedPosition.shares));
+                    return;
+                  }
+                  setShares(raw);
+                }}
+                placeholder={selectedStock ? '0' : 'Select a stock first'}
+                className={`w-full rounded-lg px-4 py-3 text-xl font-mono focus:outline-none border ${
+                  selectedStock
+                    ? 'bg-slate-900 border-slate-700 text-white focus:border-indigo-500'
+                    : 'bg-slate-900/40 border-slate-800 text-slate-500 cursor-not-allowed'
+                }`}
               />
             </div>
 
-            {/* Available Balance */}
-            <div className="bg-slate-700/30 rounded-lg p-3 mb-6">
-              <p className="text-sm text-slate-400">Available Balance</p>
-              <p className="text-lg font-mono text-white">{formatCurrency(wallet?.balance || 0)}</p>
+            {/* Estimated total + after-trade preview */}
+            <div className="bg-slate-700/30 rounded-lg p-4 mb-4 space-y-2 text-sm">
+              <div className="flex justify-between">
+                <span className="text-slate-400">Available balance</span>
+                <span className="font-mono text-white">
+                  {formatCurrency(wallet?.balance || 0)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Estimated total</span>
+                <span className="font-mono text-white">
+                  {estimatedTotal != null ? formatCurrency(estimatedTotal) : '—'}
+                </span>
+              </div>
+              {tradeMode === 'buy' && estimatedTotal != null && wallet && (
+                <div className="flex justify-between">
+                  <span className="text-slate-400">After purchase balance</span>
+                  <span
+                    className={`font-mono ${
+                      insufficientBalance ? 'text-red-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {formatCurrency(wallet.balance - estimatedTotal)}
+                  </span>
+                </div>
+              )}
+              {tradeMode === 'sell' && estimatedTotal != null && wallet && selectedPosition && (
+                <>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">After sale balance</span>
+                    <span className="font-mono text-emerald-400">
+                      {formatCurrency(wallet.balance + estimatedTotal)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Remaining shares</span>
+                    <span className="font-mono text-white">
+                      {Math.max(0, selectedPosition.shares - sharesNum)} of{' '}
+                      {selectedPosition.shares}
+                    </span>
+                  </div>
+                </>
+              )}
+              {insufficientBalance && (
+                <p className="text-xs text-red-400 mt-1">
+                  Estimated cost exceeds your available balance.
+                </p>
+              )}
+              {exceedsHolding && selectedPosition && (
+                <p className="text-xs text-red-400 mt-1">
+                  You only hold {selectedPosition.shares} shares of {selectedPosition.stockSymbol}.
+                </p>
+              )}
             </div>
 
             {/* Action Buttons */}
@@ -487,7 +888,7 @@ export default function WalletPage() {
                 onClick={handleTrade}
                 variant="primary"
                 className={`flex-1 ${tradeMode === 'sell' ? 'bg-red-500 hover:bg-red-600' : ''}`}
-                disabled={buyMutation.isPending || sellMutation.isPending}
+                disabled={submitDisabled}
               >
                 {(buyMutation.isPending || sellMutation.isPending)
                   ? 'Processing...'

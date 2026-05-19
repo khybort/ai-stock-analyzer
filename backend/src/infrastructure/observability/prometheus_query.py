@@ -6,7 +6,7 @@ same shape Grafana renders, without exposing Prometheus directly to the UI.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import aiohttp
 
