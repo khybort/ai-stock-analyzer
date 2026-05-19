@@ -63,8 +63,19 @@ These services share the same image, so they redeploy together on each push.
 ### 2.3 Add Redis
 **+ New** → **Database → Redis**. Railway provisions it and exposes `REDIS_URL` as a project-scoped variable.
 
-### 2.4 Environment variables (all three backend services)
-Open **Variables** for `backend`, `celery-worker`, and `celery-beat` and set:
+### 2.4 Environment variables
+
+**`backend` service only** — runs migrations on startup:
+```
+RUN_MIGRATIONS = true
+```
+
+**`celery-worker` and `celery-beat`** — skip the migration race:
+```
+RUN_MIGRATIONS = false
+```
+
+**All three services** — open **Variables** and set:
 
 ```
 DATABASE_URL              = <Neon connection string from step 1>
