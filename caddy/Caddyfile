@@ -5,7 +5,7 @@
 	# Auto HTTPS via Caddy's internal CA (works for localhost / 127.0.0.1)
 }
 
-localhost, 127.0.0.1 {
+{$PUBLIC_HOST:stocks.localhost}, localhost, 127.0.0.1 {
 	tls internal
 
 	encode gzip zstd
