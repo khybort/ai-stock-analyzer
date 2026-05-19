@@ -482,3 +482,42 @@ async def get_llm_metrics(current_user: dict = Depends(require_admin)):
         parts.append(f"# worker_metrics_error: {type(e).__name__}: {e}\n")
 
     return Response(content="\n".join(parts), media_type=CONTENT_TYPE_LATEST)
+
+
+@router.get("/keys-fingerprint")
+async def get_keys_fingerprint(current_user: dict = Depends(require_admin)):
+    """Return masked previews of provider API keys + Grafana Cloud config.
+
+    Used to verify that production is loading the same credentials you
+    have locally. Never returns the full secret — only the first 12 + last
+    4 characters and the length, which is enough to fingerprint a key
+    against your local `.env` without exposing it in transit/logs.
+    """
+
+    def mask(value: Optional[str]) -> Optional[dict]:
+        if not value:
+            return None
+        return {
+            "length": len(value),
+            "prefix": value[:12],
+            "suffix": value[-4:] if len(value) > 16 else "",
+        }
+
+    return {
+        "anthropic_api_key": mask(settings.ANTHROPIC_API_KEY),
+        "openai_api_key": mask(settings.OPENAI_API_KEY),
+        "gemini_api_key": mask(settings.GEMINI_API_KEY),
+        "llm_provider": settings.LLM_PROVIDER,
+        "llm_model": settings.LLM_MODEL,
+        "stock_data_provider": settings.STOCK_DATA_PROVIDER,
+        "grafana_cloud": {
+            "configured": bool(
+                settings.GRAFANA_CLOUD_REMOTE_WRITE_URL
+                and settings.GRAFANA_CLOUD_USERNAME
+                and settings.GRAFANA_CLOUD_API_KEY
+            ),
+            "remote_write_url": settings.GRAFANA_CLOUD_REMOTE_WRITE_URL,
+            "username": settings.GRAFANA_CLOUD_USERNAME,
+            "api_key": mask(settings.GRAFANA_CLOUD_API_KEY),
+        },
+    }
